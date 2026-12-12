@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const defaultSource = "/home/christoph/Pictures"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, out, progress io.Writer) error {
+	flags := flag.NewFlagSet("mobile-media", flag.ContinueOnError)
+	flags.SetOutput(progress)
+	stats := flags.Bool("stats", false, "analyze the collection read-only")
+	source := flags.String("source", defaultSource, "directory to analyze recursively")
+	workers := flags.Int("workers", 6, "maximum concurrent metadata inspection processes")
+	flags.Usage = func() {
+		fmt.Fprintln(progress, "Usage: mobile-media --stats [--source DIRECTORY] [--workers N]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if !*stats || flags.NArg() != 0 || *workers < 1 {
+		flags.Usage()
+		return errors.New("select --stats and use a positive worker count")
+	}
+	root, err := filepath.Abs(*source)
+	if err != nil {
+		return err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("resolve source: %w", err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return fmt.Errorf("read source: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("source is not a directory: %s", root)
+	}
+	for _, name := range []string{"exiftool", "ffprobe"} {
+		if _, err := exec.LookPath(name); err != nil {
+			return fmt.Errorf("required for --stats: %w", err)
+		}
+	}
+
+	now := time.Now()
+	report := newReport(root, now)
+	fmt.Fprintln(progress, "Enumerating regular files...")
+	files, err := inventory(ctx, root, &report)
+	if err != nil {
+		return err
+	}
+	batches := makeBatches(files)
+	if err := inspectParallel(ctx, "Reading file metadata", len(batches), *workers, progress, func(i int) {
+		readMetadata(ctx, batches[i])
+	}); err != nil {
+		return err
+	}
+
+	var videos []*mediaFile
+	for i := range files {
+		if files[i].kind == video {
+			videos = append(videos, &files[i])
+		}
+	}
+	if err := inspectParallel(ctx, "Inspecting video streams", len(videos), *workers, progress, func(i int) {
+		readVideo(ctx, videos[i])
+	}); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	for i := range files {
+		report.add(&files[i])
+	}
+	if err := report.write(out); err != nil {
+		return err
+	}
+	if report.walkIssues.count != 0 {
+		return fmt.Errorf("source traversal was incomplete (%d errors)", report.walkIssues.count)
+	}
+	return nil
+}
+
+func inventory(ctx context.Context, root string, report *collectionReport) ([]mediaFile, error) {
+	var files []mediaFile
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if walkErr != nil {
+			if path == root {
+				return walkErr
+			}
+			report.walkIssues.add(path, walkErr.Error())
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			report.skipped++
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			report.walkIssues.add(path, err.Error())
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			report.skipped++
+			return nil
+		}
+		files = append(files, mediaFile{path: path, bytes: info.Size(), modified: info.ModTime()})
+		return nil
+	})
+	return files, err
+}
+
+func inspectParallel(ctx context.Context, label string, total, workers int, progress io.Writer, inspect func(int)) error {
+	fmt.Fprintf(progress, "%s (%d)\n", label, total)
+	var next, done atomic.Int64
+	var group sync.WaitGroup
+	for range min(workers, total) {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= total {
+					return
+				}
+				inspect(i)
+				done.Add(1)
+			}
+		}()
+	}
+
+	finished := make(chan struct{})
+	go func() {
+		group.Wait()
+		close(finished)
+	}()
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-finished:
+			fmt.Fprintf(progress, "%s: %d/%d\n", label, done.Load(), total)
+			return ctx.Err()
+		case <-ticker.C:
+			fmt.Fprintf(progress, "%s: %d/%d\n", label, done.Load(), total)
+		}
+	}
+}
