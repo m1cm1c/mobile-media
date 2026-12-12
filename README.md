@@ -4,7 +4,7 @@
 
 ## Run the analysis
 
-Install Go 1.23 or later, ExifTool, and FFprobe, then run:
+Install Go 1.27 or later, ExifTool, and FFprobe, then run:
 
 ```sh
 go run . --stats

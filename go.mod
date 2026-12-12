@@ -1,3 +1,3 @@
 module mobile-media
 
-go 1.23
+go 1.27
