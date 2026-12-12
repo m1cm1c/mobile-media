@@ -26,6 +26,12 @@ Age uses embedded capture or creation dates when available and filesystem modifi
 
 The projection adds the measured size of recent originals to a JPEG size model for older photos and several bitrate scenarios for videos that need conversion. The report gives the assumptions and shows where original size serves as a proxy for missing metadata. GB and Mb/s are decimal units.
 
+## Preview an export
+
+`go run . --dry-run` previews the initial mobile archive using the digiKam source and MobileMedia destination from `config.go`. Use `--source` and `--destination` to preview a different pair.
+
+Each media file needs a `filename.ext.xmp` sidecar with an XMP capture date. The preview flags missing sidecars, missing dates, and occupied destination paths. It lists copies and conversions, preserves album folders, disambiguates names that would collide after conversion, and skips the digiKam trash. It does not write files or propose deletions.
+
 ## Test
 
 `go test ./...` runs the automated tests. The end-to-end fixture also uses FFmpeg and skips when the media tools are unavailable.

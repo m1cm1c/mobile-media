@@ -11,6 +11,7 @@ const (
 	largeVideoBytes int64 = 1_000_000_000
 
 	photoLongestEdge  = 2048
+	photoExtension    = ".jpg"
 	photoJPEGQuality  = 85
 	videoLongEdge     = 1280
 	videoShortEdge    = 720

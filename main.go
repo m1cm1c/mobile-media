@@ -29,10 +29,13 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	flags := flag.NewFlagSet("mobile-media", flag.ContinueOnError)
 	flags.SetOutput(progress)
 	stats := flags.Bool("stats", false, "analyze the collection read-only")
-	source := flags.String("source", defaultSource, "directory to analyze recursively")
+	dryRun := flags.Bool("dry-run", false, "preview the mobile archive without writing to it")
+	source := flags.String("source", "", "source directory (defaults to Pictures for stats and digiKam for dry runs)")
+	destination := flags.String("destination", exportDestination, "mobile archive directory for dry runs")
 	workers := flags.Int("workers", defaultWorkers, "maximum concurrent metadata inspection processes")
 	flags.Usage = func() {
 		fmt.Fprintln(progress, "Usage: mobile-media --stats [--source DIRECTORY] [--workers N]")
+		fmt.Fprintln(progress, "       mobile-media --dry-run [--source DIRECTORY] [--destination DIRECTORY] [--workers N]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -41,9 +44,15 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		}
 		return err
 	}
-	if !*stats || flags.NArg() != 0 || *workers < 1 {
+	if *stats == *dryRun || flags.NArg() != 0 || *workers < 1 {
 		flags.Usage()
-		return errors.New("select --stats and use a positive worker count")
+		return errors.New("select --stats or --dry-run and use a positive worker count")
+	}
+	if *source == "" {
+		*source = defaultSource
+		if *dryRun {
+			*source = exportSource
+		}
 	}
 	root, err := filepath.Abs(*source)
 	if err != nil {
@@ -60,16 +69,24 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	if !info.IsDir() {
 		return fmt.Errorf("source is not a directory: %s", root)
 	}
+	var target, excludedDir string
+	if *dryRun {
+		target, err = planDestination(root, *destination)
+		if err != nil {
+			return err
+		}
+		excludedDir = filepath.Join(root, ".dtrash")
+	}
 	for _, name := range []string{exifToolCommand, ffprobeCommand} {
 		if _, err := exec.LookPath(name); err != nil {
-			return fmt.Errorf("required for --stats: %w", err)
+			return fmt.Errorf("required for media inspection: %w", err)
 		}
 	}
 
 	now := time.Now()
 	report := newReport(root, now)
 	fmt.Fprintln(progress, "Enumerating regular files...")
-	files, err := inventory(ctx, root, &report)
+	files, err := inventory(ctx, root, excludedDir, &report)
 	if err != nil {
 		return err
 	}
@@ -95,6 +112,12 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		return err
 	}
 
+	if *dryRun {
+		if report.walkIssues.count != 0 {
+			return fmt.Errorf("source traversal was incomplete (%d errors)", report.walkIssues.count)
+		}
+		return writeExportPlan(out, root, target, files, now)
+	}
 	for i := range files {
 		report.add(&files[i])
 	}
@@ -107,7 +130,7 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	return nil
 }
 
-func inventory(ctx context.Context, root string, report *collectionReport) ([]mediaFile, error) {
+func inventory(ctx context.Context, root, excludedDir string, report *collectionReport) ([]mediaFile, error) {
 	var files []mediaFile
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
@@ -121,6 +144,9 @@ func inventory(ctx context.Context, root string, report *collectionReport) ([]me
 			return nil
 		}
 		if entry.IsDir() {
+			if path == excludedDir {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !entry.Type().IsRegular() {
