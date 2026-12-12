@@ -30,12 +30,14 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	flags.SetOutput(progress)
 	stats := flags.Bool("stats", false, "analyze the collection read-only")
 	dryRun := flags.Bool("dry-run", false, "preview the mobile archive without writing to it")
+	sample := flags.Bool("sample-export", false, "export a test collection outside the mobile archive")
 	source := flags.String("source", "", "source directory (defaults to Pictures for stats and digiKam for dry runs)")
-	destination := flags.String("destination", exportDestination, "mobile archive directory for dry runs")
+	destination := flags.String("destination", "", "destination directory (defaults to MobileMedia for dry runs)")
 	workers := flags.Int("workers", defaultWorkers, "maximum concurrent metadata inspection processes")
 	flags.Usage = func() {
 		fmt.Fprintln(progress, "Usage: mobile-media --stats [--source DIRECTORY] [--workers N]")
 		fmt.Fprintln(progress, "       mobile-media --dry-run [--source DIRECTORY] [--destination DIRECTORY] [--workers N]")
+		fmt.Fprintln(progress, "       mobile-media --sample-export --source DIRECTORY --destination DIRECTORY [--workers N]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -44,9 +46,15 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		}
 		return err
 	}
-	if *stats == *dryRun || flags.NArg() != 0 || *workers < 1 {
+	if *stats == (*dryRun || *sample) || (*dryRun && *sample) || flags.NArg() != 0 || *workers < 1 {
 		flags.Usage()
-		return errors.New("select --stats or --dry-run and use a positive worker count")
+		return errors.New("select one mode and use a positive worker count")
+	}
+	if *sample && (*source == "" || *destination == "") {
+		return errors.New("--sample-export requires --source and --destination")
+	}
+	if *dryRun && *destination == "" {
+		*destination = exportDestination
 	}
 	if *source == "" {
 		*source = defaultSource
@@ -70,12 +78,21 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		return fmt.Errorf("source is not a directory: %s", root)
 	}
 	var target, excludedDir string
-	if *dryRun {
+	if *dryRun || *sample {
 		target, err = planDestination(root, *destination)
 		if err != nil {
 			return err
 		}
 		excludedDir = filepath.Join(root, ".dtrash")
+		if *sample {
+			archive, err := canonicalDestination(exportDestination)
+			if err != nil {
+				return fmt.Errorf("resolve configured mobile archive: %w", err)
+			}
+			if withinDirectory(archive, target) || withinDirectory(target, archive) {
+				return errors.New("sample destination overlaps the configured mobile archive")
+			}
+		}
 	}
 	for _, name := range []string{exifToolCommand, ffprobeCommand} {
 		if _, err := exec.LookPath(name); err != nil {
@@ -112,9 +129,12 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		return err
 	}
 
-	if *dryRun {
+	if *dryRun || *sample {
 		if report.walkIssues.count != 0 {
 			return fmt.Errorf("source traversal was incomplete (%d errors)", report.walkIssues.count)
+		}
+		if *sample {
+			return exportSamples(ctx, out, root, target, files, now)
 		}
 		return writeExportPlan(out, root, target, files, now)
 	}

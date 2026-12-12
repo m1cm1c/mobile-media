@@ -17,9 +17,11 @@ const (
 	videoShortEdge    = 720
 	videoContainer    = "mp4"
 	videoEncoder      = "libx265"
+	videoPreset       = "medium"
 	videoAudioEncoder = "aac"
 	videoBitrateKbps  = 1000
 	audioBitrateKbps  = 128
+	x265CutreeMinEdge = 64
 
 	// Storage estimates use a JPEG size model and a 4:3 fallback for missing dimensions.
 	jpegBitsPerPixel    = 1.5
@@ -37,6 +39,8 @@ const (
 
 	exifToolCommand = "exiftool"
 	ffprobeCommand  = "ffprobe"
+	ffmpegCommand   = "ffmpeg"
+	magickCommand   = "magick"
 )
 
 var (

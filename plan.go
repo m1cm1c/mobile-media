@@ -23,19 +23,33 @@ const (
 
 type exportEntry struct {
 	source, target string
+	sidecar        string
+	kind           mediaKind
+	shortEdge      int
 	action         exportAction
 	date           time.Time
 	reason         string
 }
 
 func planDestination(source, destination string) (string, error) {
+	canonical, err := canonicalDestination(destination)
+	if err != nil {
+		return "", err
+	}
+	if withinDirectory(source, canonical) || withinDirectory(canonical, source) {
+		return "", fmt.Errorf("source and destination overlap: %q and %q", source, canonical)
+	}
+	return canonical, nil
+}
+
+func canonicalDestination(destination string) (string, error) {
 	target, err := filepath.Abs(destination)
 	if err != nil {
 		return "", err
 	}
 	canonical, err := filepath.EvalSymlinks(target)
 	if errors.Is(err, fs.ErrNotExist) {
-		parent, parentErr := filepath.EvalSymlinks(filepath.Dir(target))
+		parent, parentErr := canonicalDestination(filepath.Dir(target))
 		if parentErr != nil {
 			return "", fmt.Errorf("resolve destination parent: %w", parentErr)
 		}
@@ -44,9 +58,6 @@ func planDestination(source, destination string) (string, error) {
 		return "", fmt.Errorf("resolve destination: %w", err)
 	}
 
-	if withinDirectory(source, canonical) || withinDirectory(canonical, source) {
-		return "", fmt.Errorf("source and destination overlap: %q and %q", source, canonical)
-	}
 	info, err := os.Lstat(canonical)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -92,7 +103,7 @@ func buildExportPlan(root string, files []mediaFile, now time.Time) ([]exportEnt
 }
 
 func classifyExport(relative string, file, sidecar *mediaFile, cutoff, now time.Time) exportEntry {
-	entry := exportEntry{source: relative, action: blocked}
+	entry := exportEntry{source: relative, kind: file.kind, shortEdge: min(file.width, file.height), action: blocked}
 	switch {
 	case file.format == "Unknown" || file.kind == video && (file.codec == "" || file.codec == "unknown"):
 		entry.reason = "could not identify media"
@@ -101,6 +112,7 @@ func classifyExport(relative string, file, sidecar *mediaFile, cutoff, now time.
 	case sidecar.format != "XMP":
 		entry.reason = "could not read XMP sidecar"
 	default:
+		entry.sidecar = sidecar.path
 		entry.date = sidecarCaptureDate(sidecar, now)
 		if entry.date.IsZero() {
 			entry.reason = "sidecar has no usable capture date"

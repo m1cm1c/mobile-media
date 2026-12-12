@@ -32,6 +32,16 @@ The projection adds the measured size of recent originals to a JPEG size model f
 
 Each media file needs a `filename.ext.xmp` sidecar with an XMP capture date. The preview flags missing sidecars, missing dates, and occupied destination paths. It lists copies and conversions, preserves album folders, disambiguates names that would collide after conversion, and skips the digiKam trash. It does not write files or propose deletions.
 
+## Export a test batch
+
+Put a few media files and their sidecars in a separate sample source directory. Use an unsynced destination to generate copies for inspection in Aves Libre.
+
+```sh
+go run . --sample-export --source /tmp/sample-source --destination /tmp/sample-output
+```
+
+Photo and video conversions use ImageMagick and FFmpeg with libx265. ExifTool embeds the selected sidecar metadata in completed outputs. The sample command refuses an overlapping source or configured archive destination, and publishes completed files without overwriting existing ones.
+
 ## Test
 
 `go test ./...` runs the automated tests. The end-to-end fixture also uses FFmpeg and skips when the media tools are unavailable.
