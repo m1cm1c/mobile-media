@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-const defaultSource = "/home/christoph/Pictures"
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -32,7 +30,7 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	flags.SetOutput(progress)
 	stats := flags.Bool("stats", false, "analyze the collection read-only")
 	source := flags.String("source", defaultSource, "directory to analyze recursively")
-	workers := flags.Int("workers", 6, "maximum concurrent metadata inspection processes")
+	workers := flags.Int("workers", defaultWorkers, "maximum concurrent metadata inspection processes")
 	flags.Usage = func() {
 		fmt.Fprintln(progress, "Usage: mobile-media --stats [--source DIRECTORY] [--workers N]")
 		flags.PrintDefaults()
@@ -62,7 +60,7 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	if !info.IsDir() {
 		return fmt.Errorf("source is not a directory: %s", root)
 	}
-	for _, name := range []string{"exiftool", "ffprobe"} {
+	for _, name := range []string{exifToolCommand, ffprobeCommand} {
 		if _, err := exec.LookPath(name); err != nil {
 			return fmt.Errorf("required for --stats: %w", err)
 		}
@@ -168,7 +166,7 @@ func inspectParallel(ctx context.Context, label string, total, workers int, prog
 		group.Wait()
 		close(finished)
 	}()
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(progressInterval)
 	defer ticker.Stop()
 	for {
 		select {

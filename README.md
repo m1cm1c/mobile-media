@@ -12,7 +12,7 @@ go run . --stats
 
 The default source is `/home/christoph/Pictures`. Use `--source` to select another directory, or `--workers` to change the maximum number of concurrent inspection processes. The scan inspects regular files and skips symlinks inside the source. A large collection stored on a hard drive can take tens of minutes to scan.
 
-The default estimate covers the entire Pictures directory, including media outside digiKam. The future mobile archive will draw only from `/home/christoph/Pictures/digiKam`.
+The default estimate covers the entire Pictures directory, including media outside digiKam. The future mobile archive will draw only from `/home/christoph/Pictures/digiKam` and use `/home/christoph/Pictures/MobileMedia` as its destination. Edit the defaults and export settings in [config.go](config.go).
 
 ```sh
 go run . --stats --source /path/to/collection > collection-stats.txt

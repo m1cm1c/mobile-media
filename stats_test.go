@@ -17,7 +17,7 @@ import (
 func TestCaptureDateAndCutoff(t *testing.T) {
 	now := time.Date(2024, time.August, 31, 12, 0, 0, 0, time.UTC)
 	want := time.Date(2024, time.February, 29, 12, 0, 0, 0, time.UTC)
-	if got := sixMonthsBefore(now); !got.Equal(want) {
+	if got := retentionCutoff(now); !got.Equal(want) {
 		t.Fatalf("cutoff = %v, want %v", got, want)
 	}
 	file := mediaFile{modified: now, dates: []dateCandidate{

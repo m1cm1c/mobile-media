@@ -38,9 +38,6 @@ type dateCandidate struct {
 	label, value string
 }
 
-var photoExtensions = extensionSet("jpg jpeg jpe jfif heic heif hif avif png webp gif bmp tif tiff dng cr2 cr3 nef nrw arw raf orf rw2 pef srw x3f jxl jp2 j2k psd xcf ico")
-var videoExtensions = extensionSet("mp4 mov avi mkv webm m4v mpg mpeg mts m2ts ts vob wmv asf 3gp 3g2 flv ogv mxf divx rm rmvb mpeg4")
-
 func extensionSet(list string) map[string]bool {
 	set := make(map[string]bool)
 	for _, extension := range strings.Fields(list) {
@@ -61,7 +58,7 @@ func makeBatches(files []mediaFile) [][]mediaFile {
 	var batches [][]mediaFile
 	for start := 0; start < len(files); {
 		end, argBytes := start, 0
-		for end < len(files) && end-start < 256 && argBytes < 64*1024 {
+		for end < len(files) && end-start < metadataBatchFiles && argBytes < metadataBatchArgBytes {
 			argBytes += len(files[end].path) + 1
 			end++
 		}
@@ -96,10 +93,10 @@ func readMetadata(ctx context.Context, files []mediaFile) {
 		// If a batch ended early, preserve completed rows and retry only the
 		// missing files in smaller groups.
 		end := i + 1
-		for end < len(files) && end-i < 32 && rows[files[end].path] == nil {
+		for end < len(files) && end-i < metadataRetryFiles && rows[files[end].path] == nil {
 			end++
 		}
-		if len(files) > 32 && readErr != nil && ctx.Err() == nil {
+		if len(files) > metadataRetryFiles && readErr != nil && ctx.Err() == nil {
 			recovered, retryErr := metadataRows(ctx, files[i:end])
 			for j := i; j < end; j++ {
 				files[j].applyMetadataResult(recovered[files[j].path], retryErr)
@@ -119,9 +116,9 @@ func metadataRows(ctx context.Context, files []mediaFile) (map[string]tags, erro
 	for i := range files {
 		args = append(args, files[i].path)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "exiftool", args...)
+	cmd := exec.CommandContext(ctx, exifToolCommand, args...)
 	output, readErr := cmd.Output()
 	byPath, decodeErr := decodeMetadataRows(output)
 	if ctx.Err() != nil {
@@ -252,9 +249,9 @@ type probeResult struct {
 }
 
 func readVideo(ctx context.Context, file *mediaFile) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, videoInspectionTimeout)
 	defer cancel()
-	result, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file",
+	result, err := exec.CommandContext(ctx, ffprobeCommand, "-v", "error", "-protocol_whitelist", "file",
 		"-show_entries", "stream=codec_name,codec_type,width,height,avg_frame_rate,r_frame_rate,duration:stream_disposition=attached_pic,default:stream_tags=creation_time,rotate:stream_side_data=rotation:format=duration:format_tags=creation_time",
 		"-of", "json", "-i", file.path).Output()
 	if err != nil {

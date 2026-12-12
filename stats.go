@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const largeVideoBytes int64 = 1_000_000_000
-
 type tally struct {
 	count int
 	bytes int64
@@ -72,7 +70,7 @@ type issues struct {
 
 func (i *issues) add(path, message string) {
 	i.count++
-	if len(i.examples) < 12 {
+	if len(i.examples) < maxIssueExamples {
 		i.examples = append(i.examples, fmt.Sprintf("%q: %s", path, message))
 	}
 }
@@ -97,23 +95,24 @@ type collectionReport struct {
 
 func newReport(root string, now time.Time) collectionReport {
 	return collectionReport{
-		root: root, now: now, cutoff: sixMonthsBefore(now),
+		root: root, now: now, cutoff: retentionCutoff(now),
 		photos: newMediaStats(), videos: newMediaStats(),
 		otherFormats: make(distribution), unknownFormats: make(distribution),
 		codecs: make(distribution), frameRates: make(distribution),
 	}
 }
 
-func sixMonthsBefore(now time.Time) time.Time {
-	first := time.Date(now.Year(), now.Month()-6, 1, now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location())
+func retentionCutoff(now time.Time) time.Time {
+	first := time.Date(now.Year(), now.Month()-retentionMonths, 1, now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location())
 	lastDay := time.Date(first.Year(), first.Month()+1, 0, 12, 0, 0, 0, now.Location()).Day()
 	return first.AddDate(0, 0, min(now.Day(), lastDay)-1)
 }
 
-const (
-	recentAge  = "Up to six months"
-	olderAge   = "Older than six months"
-	unknownAge = "Unknown age"
+const unknownAge = "Unknown age"
+
+var (
+	recentAge = fmt.Sprintf("Up to %d months", retentionMonths)
+	olderAge  = fmt.Sprintf("Older than %d months", retentionMonths)
 )
 
 func (r *collectionReport) add(file *mediaFile) {
@@ -179,7 +178,7 @@ func (r *collectionReport) addPhoto(file *mediaFile, age, source string) {
 	case olderAge:
 		if resolution == "Unknown" {
 			r.missingPhotoSize.add(file.bytes)
-			r.projectedPhotoBytes += jpegBytes(2048, 1536)
+			r.projectedPhotoBytes += jpegBytes(fallbackPhotoWidth, fallbackPhotoHeight)
 		} else {
 			r.projectedPhotoBytes += jpegBytes(file.width, file.height)
 		}
@@ -235,12 +234,12 @@ func videoResolution(width, height int) string {
 }
 
 func jpegBytes(width, height int) float64 {
-	scale := min(1.0, 2048.0/float64(max(width, height)))
-	return float64(width) * float64(height) * scale * scale * 1.5 / 8
+	scale := min(1.0, float64(photoLongestEdge)/float64(max(width, height)))
+	return float64(width) * float64(height) * scale * scale * jpegBitsPerPixel / 8
 }
 
 func (r *collectionReport) projectedBytes(videoMbps float64) float64 {
-	const audioMbps = 0.128
+	const audioMbps = audioBitrateKbps / 1000.0
 	return float64(r.originals.bytes+r.missingVideoDuration.bytes+r.unknownPolicy.bytes) +
 		r.projectedPhotoBytes + r.projectedSeconds*(videoMbps+audioMbps)*1_000_000/8
 }

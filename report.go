@@ -10,8 +10,8 @@ import (
 
 func (r *collectionReport) write(out io.Writer) error {
 	w := bufio.NewWriter(out)
-	fmt.Fprintf(w, "mobile-media collection statistics\nSource: %s\nScan started: %s\nSix-month cutoff: %s\n",
-		r.root, r.now.Format(time.RFC3339), r.cutoff.Format(time.RFC3339))
+	fmt.Fprintf(w, "mobile-media collection statistics\nSource: %s\nScan started: %s\n%d-month cutoff: %s\n",
+		r.root, r.now.Format(time.RFC3339), retentionMonths, r.cutoff.Format(time.RFC3339))
 	fmt.Fprintln(w, "Sizes use decimal units (1 GB = 1,000,000,000 bytes).")
 	writeTally(w, "Regular files examined", r.regular)
 	fmt.Fprintf(w, "Symlinks and other nonregular entries skipped: %d\n", r.skipped)
@@ -40,8 +40,9 @@ func (r *collectionReport) write(out io.Writer) error {
 			float64(r.videoWithDuration.bytes)*8/r.videoDuration/1_000_000)
 	}
 	writeTally(w, "Videos missing duration", tally{r.videos.total.count - r.videoWithDuration.count, r.videos.total.bytes - r.videoWithDuration.bytes})
-	writeTally(w, "Videos over 1 GB", r.oversized)
-	writeTally(w, "Videos requiring conversion (older or over 1 GB)", r.convertVideo)
+	largeVideoLimit := fmt.Sprintf("%g GB", float64(largeVideoBytes)/1e9)
+	writeTally(w, "Videos over "+largeVideoLimit, r.oversized)
+	writeTally(w, "Videos requiring conversion (older or over "+largeVideoLimit+")", r.convertVideo)
 	writeDistribution(w, "Video format", r.videos.formats)
 	writeDistribution(w, "Video resolution (tier by shorter edge)", r.videos.resolutions,
 		"8K and above", "4K", "1440p", "1080p", "720p", "Below 720p", "Unknown")
@@ -54,13 +55,16 @@ func (r *collectionReport) write(out io.Writer) error {
 	writeTally(w, "Originals retained by policy (measured)", r.originals)
 	fmt.Fprintf(w, "  Older photos (estimated JPEG): %s\n", size(r.projectedPhotoBytes))
 	fmt.Fprintf(w, "  Videos to reduce with known duration: %.2f hours\n", r.projectedSeconds/3600)
-	fmt.Fprintln(w, "  JPEG model: fit inside a 2048 px longest edge without upscaling, at an assumed 1.5 bits/pixel.")
-	fmt.Fprintln(w, "  Video model: 720p or smaller, constant average video bitrate plus 128 kb/s per file for audio.")
+	fmt.Fprintf(w, "  JPEG model: fit inside a %d px longest edge without upscaling, at an assumed %g bits/pixel.\n",
+		photoLongestEdge, jpegBitsPerPixel)
+	fmt.Fprintf(w, "  Video model: %dp or smaller, constant average video bitrate plus %d kb/s per file for audio.\n",
+		videoShortEdge, audioBitrateKbps)
 	fmt.Fprintln(w, "  Estimates omit extra filesystem and synchronization overhead. No encodes were performed.")
-	writeTally(w, "Older photos modeled at 2048x1536 (missing dimensions)", r.missingPhotoSize)
+	writeTally(w, fmt.Sprintf("Older photos modeled at %dx%d (missing dimensions)", fallbackPhotoWidth, fallbackPhotoHeight), r.missingPhotoSize)
 	writeTally(w, "Videos without duration (original size used as proxy)", r.missingVideoDuration)
 	writeTally(w, "Unknown policy age (original size used as proxy)", r.unknownPolicy)
-	for _, mbps := range []float64{1, 1.5, 2, 2.5, 3} {
+	for _, kbps := range projectionVideoBitratesKbps {
+		mbps := float64(kbps) / 1000
 		fmt.Fprintf(w, "  %3.1f Mb/s video -> %s estimated total\n", mbps, size(r.projectedBytes(mbps)))
 	}
 
