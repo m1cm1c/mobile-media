@@ -139,12 +139,28 @@ func encodeVideo(ctx context.Context, source, output string, shortEdge int) erro
 
 func embedSidecar(ctx context.Context, output string, entry exportEntry) error {
 	xmpDate := entry.date.Format("2006:01:02 15:04:05.999999999Z07:00")
-	args := []string{"-config", "", "-m", "-overwrite_original", "-api", "QuickTimeUTC=1",
-		"-TagsFromFile", entry.sidecar,
+	xmpFields := []string{
 		"-XMP-dc:Subject", "-XMP-lr:HierarchicalSubject", "-XMP-digiKam:TagsList",
 		"-XMP-dc:Description", "-XMP-dc:Title", "-XMP-xmp:Rating",
-		"-XMP-exif:GPSLatitude", "-XMP-exif:GPSLongitude", "-XMP-exif:GPSAltitude", "-XMP-exif:GPSAltitudeRef",
-		"-XMP-exif:DateTimeOriginal=" + xmpDate, "-XMP-photoshop:DateCreated=" + xmpDate}
+		"-XMP-exif:GPSLatitude", "-XMP-exif:GPSLongitude", "-XMP-exif:GPSAltitude", "-XMP-exif:GPSAltitudeRef"}
+	args := []string{"-config", "", "-m", "-overwrite_original", "-api", "QuickTimeUTC=1"}
+	// Clear fields managed by the sidecar before copying current values. A
+	// field removed from digiKam must also disappear from a mobile copy.
+	for _, field := range xmpFields {
+		args = append(args, field+"=")
+	}
+	jpeg := entry.action == reducePhoto || strings.EqualFold(filepath.Ext(output), photoExtension)
+	if entry.kind == video {
+		args = append(args, "-Keys:Title=", "-Keys:Description=", "-Keys:Keywords=", "-Keys:GPSCoordinates=", "-UserData:GPSCoordinates=")
+	} else {
+		args = append(args, "-GPS:GPSLatitude=", "-GPS:GPSLongitude=", "-GPS:GPSLatitudeRef=", "-GPS:GPSLongitudeRef=", "-GPS:GPSAltitude=", "-GPS:GPSAltitudeRef=")
+		if jpeg {
+			args = append(args, "-IPTC:Keywords=", "-IPTC:ObjectName=", "-IPTC:Caption-Abstract=")
+		}
+	}
+	args = append(args, "-TagsFromFile", entry.sidecar)
+	args = append(args, xmpFields...)
+	args = append(args, "-XMP-exif:DateTimeOriginal="+xmpDate, "-XMP-photoshop:DateCreated="+xmpDate)
 	if entry.kind == video {
 		args = append(args, "-Keys:CreationDate="+xmpDate,
 			"-QuickTime:CreateDate="+entry.date.UTC().Format("2006:01:02 15:04:05")+"+00:00",
@@ -155,8 +171,9 @@ func embedSidecar(ctx context.Context, output string, entry exportEntry) error {
 			"-EXIF:DateTimeOriginal="+entry.date.Format("2006:01:02 15:04:05"),
 			"-EXIF:OffsetTimeOriginal="+entry.date.Format("-07:00"),
 			"-EXIF:GPSLatitude<XMP-exif:GPSLatitude", "-EXIF:GPSLongitude<XMP-exif:GPSLongitude",
-			"-EXIF:GPSLatitudeRef<Composite:GPSLatitudeRef", "-EXIF:GPSLongitudeRef<Composite:GPSLongitudeRef")
-		if entry.action == reducePhoto || strings.EqualFold(filepath.Ext(output), photoExtension) {
+			"-EXIF:GPSLatitudeRef<Composite:GPSLatitudeRef", "-EXIF:GPSLongitudeRef<Composite:GPSLongitudeRef",
+			"-EXIF:GPSAltitude<XMP-exif:GPSAltitude", "-EXIF:GPSAltitudeRef<XMP-exif:GPSAltitudeRef")
+		if jpeg {
 			args = append(args, "-IPTC:CodedCharacterSet=UTF8", "-IPTC:Keywords<XMP-dc:Subject",
 				"-IPTC:ObjectName<XMP-dc:Title", "-IPTC:Caption-Abstract<XMP-dc:Description")
 		}

@@ -30,13 +30,16 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	flags.SetOutput(progress)
 	stats := flags.Bool("stats", false, "analyze the collection read-only")
 	dryRun := flags.Bool("dry-run", false, "preview the mobile archive without writing to it")
+	export := flags.Bool("export", false, "update the mobile archive")
 	sample := flags.Bool("sample-export", false, "export a test collection outside the mobile archive")
+	allowLargePrune := flags.Bool("allow-large-prune", false, "allow a reviewed large source deletion during export")
 	source := flags.String("source", "", "source directory (defaults to Pictures for stats and digiKam for dry runs)")
 	destination := flags.String("destination", "", "destination directory (defaults to MobileMedia for dry runs)")
 	workers := flags.Int("workers", defaultWorkers, "maximum concurrent metadata inspection processes")
 	flags.Usage = func() {
 		fmt.Fprintln(progress, "Usage: mobile-media --stats [--source DIRECTORY] [--workers N]")
 		fmt.Fprintln(progress, "       mobile-media --dry-run [--source DIRECTORY] [--destination DIRECTORY] [--workers N]")
+		fmt.Fprintln(progress, "       mobile-media --export [--source DIRECTORY] [--destination DIRECTORY] [--workers N]")
 		fmt.Fprintln(progress, "       mobile-media --sample-export --source DIRECTORY --destination DIRECTORY [--workers N]")
 		flags.PrintDefaults()
 	}
@@ -46,19 +49,28 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		}
 		return err
 	}
-	if *stats == (*dryRun || *sample) || (*dryRun && *sample) || flags.NArg() != 0 || *workers < 1 {
+	modes := 0
+	for _, selected := range []bool{*stats, *dryRun, *export, *sample} {
+		if selected {
+			modes++
+		}
+	}
+	if modes != 1 || flags.NArg() != 0 || *workers < 1 {
 		flags.Usage()
 		return errors.New("select one mode and use a positive worker count")
 	}
 	if *sample && (*source == "" || *destination == "") {
 		return errors.New("--sample-export requires --source and --destination")
 	}
-	if *dryRun && *destination == "" {
+	if *allowLargePrune && !*export {
+		return errors.New("--allow-large-prune requires --export")
+	}
+	if (*dryRun || *export) && *destination == "" {
 		*destination = exportDestination
 	}
 	if *source == "" {
 		*source = defaultSource
-		if *dryRun {
+		if *dryRun || *export {
 			*source = exportSource
 		}
 	}
@@ -78,7 +90,7 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		return fmt.Errorf("source is not a directory: %s", root)
 	}
 	var target, excludedDir string
-	if *dryRun || *sample {
+	if !*stats {
 		target, err = planDestination(root, *destination)
 		if err != nil {
 			return err
@@ -129,12 +141,15 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		return err
 	}
 
-	if *dryRun || *sample {
+	if !*stats {
 		if report.walkIssues.count != 0 {
 			return fmt.Errorf("source traversal was incomplete (%d errors)", report.walkIssues.count)
 		}
 		if *sample {
 			return exportSamples(ctx, out, root, target, files, now)
+		}
+		if *export || existingExportState(target) {
+			return runIncremental(ctx, out, root, target, files, now, *dryRun, *allowLargePrune)
 		}
 		return writeExportPlan(out, root, target, files, now)
 	}

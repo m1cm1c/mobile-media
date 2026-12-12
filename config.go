@@ -37,6 +37,10 @@ const (
 	progressInterval       = 5 * time.Second
 	maxIssueExamples       = 12
 
+	// Review unexpectedly large source losses before pruning the archive.
+	largePruneMinFiles = 10
+	largePrunePercent  = 10
+
 	exifToolCommand = "exiftool"
 	ffprobeCommand  = "ffprobe"
 	ffmpegCommand   = "ffmpeg"

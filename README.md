@@ -42,6 +42,14 @@ go run . --sample-export --source /tmp/sample-source --destination /tmp/sample-o
 
 Photo and video conversions use ImageMagick and FFmpeg with libx265. ExifTool embeds the selected sidecar metadata in completed outputs. The sample command refuses an overlapping source or configured archive destination, and publishes completed files without overwriting existing ones.
 
+## Update the mobile archive
+
+`go run . --export` uses the configured digiKam source and MobileMedia destination. Use `--dry-run` with the same paths to review the plan first. After the first export the preview also shows metadata updates, relocations, and removals.
+
+The app keeps ownership records, its lock, and temporary renders in a hidden sibling directory such as `.MobileMedia.mobile-media`. Keep that directory with the archive. Files already present before export are treated as unrelated. Existing exports whose contents were changed outside the app block updates and removals.
+
+The app leaves encoded media alone when only sidecar metadata changes. It finishes replacements before publishing them and removes stale owned files after successful updates. An empty or incomplete source blocks export. If at least 10 previously exported source files are missing and they account for more than 10% of the recorded archive, review the dry run and use `--allow-large-prune` with `--export` to confirm the removals.
+
 ## Test
 
 `go test ./...` runs the automated tests. The end-to-end fixture also uses FFmpeg and skips when the media tools are unavailable.
