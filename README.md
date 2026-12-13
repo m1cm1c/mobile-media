@@ -50,6 +50,14 @@ The app keeps ownership records, its lock, and temporary renders in a hidden sib
 
 The app leaves encoded media alone when only sidecar metadata changes. It finishes replacements before publishing them and removes stale owned files after successful updates. An empty or incomplete source blocks export. If at least 10 previously exported source files are missing and they account for more than 10% of the recorded archive, review the dry run and use `--allow-large-prune` with `--export` to confirm the removals.
 
+### Import and label media during an export
+
+Once `--export` prints `Reading file metadata`, you can import new photos or videos into digiKam and label those new items. The exporter has finished listing files, so it will pick up the additions on the next run. If it still shows `Enumerating regular files...`, wait. The exporter could discover an import before its media file or XMP sidecar is ready and stop the run.
+
+Wait until the export finishes before moving, renaming, or deleting files already in the scan, or changing their labels if digiKam writes the changes to the media files or sidecars. Changes to those inputs can stop the export.
+
+The exporter reads metadata from `filename.ext.xmp` sidecars. To carry over tags and star ratings, save them to the sidecars in digiKam before the next export. Pick and color labels are outside the set of fields the exporter copies from sidecars.
+
 ## Test
 
 `go test ./...` runs the automated tests. The end-to-end fixture also uses FFmpeg and skips when the media tools are unavailable.
