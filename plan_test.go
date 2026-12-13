@@ -18,6 +18,8 @@ func TestBuildExportPlan(t *testing.T) {
 	root := t.TempDir()
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	files := []mediaFile{
+		{path: filepath.Join(root, "original.mp4"), kind: video, format: "MP4", codec: "h264"},
+		{path: filepath.Join(root, "original.mp4.xmp"), format: "XMP", dates: []dateCandidate{{"XMP capture", "2026-12-01"}}},
 		{path: filepath.Join(root, "photo.heic"), kind: photo, format: "HEIC"},
 		{path: filepath.Join(root, "photo.heic.xmp"), format: "XMP", dates: []dateCandidate{{"XMP capture", "2024-01-03"}}},
 		{path: filepath.Join(root, "photo.jpg"), kind: photo, format: "JPEG"},
@@ -40,9 +42,10 @@ func TestBuildExportPlan(t *testing.T) {
 	}{
 		{reducePhoto, "photo.heic.jpg", ""},
 		{copyOriginal, "photo.jpg", ""},
-		{reduceVideo, "clip.mp4", ""},
 		{blocked, "", "missing filename.ext.xmp sidecar"},
 		{blocked, "", "sidecar has no usable capture date"},
+		{copyOriginal, "original.mp4", ""},
+		{reduceVideo, "clip.mp4", ""},
 	}
 	if len(plan) != len(want) {
 		t.Fatalf("plan contains %d entries, want %d", len(plan), len(want))

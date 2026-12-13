@@ -2,12 +2,14 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -99,6 +101,9 @@ func buildExportPlan(root string, files []mediaFile, now time.Time) ([]exportEnt
 		entries = append(entries, classifyExport(relative, file, sidecars[file.path], cutoff, now))
 	}
 	assignExportTargets(entries)
+	slices.SortStableFunc(entries, func(a, b exportEntry) int {
+		return cmp.Compare(a.kind, b.kind)
+	})
 	return entries, nil
 }
 
