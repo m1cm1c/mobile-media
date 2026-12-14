@@ -260,6 +260,19 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 	}
 	slices.Sort(stale)
 
+	changes, unchanged, err := planDesiredChanges(ctx, destination, desired, records, stale)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	// Relocations may reuse outputs that the removal pass will delete.
+	changes, lost, err := appendStaleRemovals(ctx, source, destination, changes, stale, records, currentSources)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return changes, unchanged, lost, nil
+}
+
+func planDesiredChanges(ctx context.Context, destination string, desired []desiredExport, records map[string]managedExport, stale []string) ([]exportChange, int, error) {
 	staleByMedia := make(map[fileStamp][]string)
 	for _, target := range stale {
 		record := records[target]
@@ -270,16 +283,16 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 	unchanged := 0
 	for i := range desired {
 		if err := ctx.Err(); err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		item := &desired[i]
 		old, owned := records[item.target]
 		stamp, err := outputStamp(destination, item.target)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		if stamp != nil && !owned {
-			return nil, 0, 0, fmt.Errorf("destination already exists and is not owned: %q", item.target)
+			return nil, 0, fmt.Errorf("destination already exists and is not owned: %q", item.target)
 		}
 		sameMedia := owned && sameEncoding(old, item.record)
 		previous := stamp != nil && *stamp == old.Output.Stamp
@@ -289,7 +302,7 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 		}
 		before, err := checkManagedOutput(destination, item.target, old, stamp)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		change := exportChange{action: string(item.action), target: item.target, desired: item, before: before}
 		if before != nil && sameMedia {
@@ -300,7 +313,7 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 				if sameEncoding(candidate, item.record) {
 					stamp, err := outputStamp(destination, target)
 					if err != nil {
-						return nil, 0, 0, err
+						return nil, 0, err
 					}
 					if stamp != nil {
 						change.action, change.reuse = "RELOCATE", &candidate
@@ -311,11 +324,14 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 		}
 		changes = append(changes, change)
 	}
+	return changes, unchanged, nil
+}
 
+func appendStaleRemovals(ctx context.Context, source, destination string, changes []exportChange, stale []string, records map[string]managedExport, currentSources map[string]bool) ([]exportChange, int, error) {
 	lost := 0
 	for _, target := range stale {
 		if err := ctx.Err(); err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		record := records[target]
 		change := exportChange{action: "REMOVE", target: target}
@@ -323,25 +339,25 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 			_, err := os.Lstat(filepath.Join(source, record.Source))
 			if !errors.Is(err, fs.ErrNotExist) {
 				if err != nil {
-					return nil, 0, 0, err
+					return nil, 0, err
 				}
-				return nil, 0, 0, fmt.Errorf("previously exported source %q is still present but could not be planned", record.Source)
+				return nil, 0, fmt.Errorf("previously exported source %q is still present but could not be planned", record.Source)
 			}
 			lost++
 			change.deletedSource = record.Source
 		}
 		stamp, err := outputStamp(destination, target)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		before, err := checkManagedOutput(destination, target, record, stamp)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		change.before = before
 		changes = append(changes, change)
 	}
-	return changes, unchanged, lost, nil
+	return changes, lost, nil
 }
 
 func outputStamp(destination, relative string) (*fileStamp, error) {
