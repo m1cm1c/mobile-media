@@ -1,4 +1,4 @@
-package main
+package internal
 
 import (
 	"bytes"
@@ -51,7 +51,7 @@ INSERT INTO ImagePositions SELECT id, -12.25, -47.5, -4 FROM Images;
 `)
 	var out, progress bytes.Buffer
 	args := []string{"--sample-export", "--digikam-db", database, "--source", source, "--destination", destination}
-	if err := run(ctx, args, &out, &progress); err != nil {
+	if err := Run(ctx, args, &out, &progress); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{`JPEG "old.jpg"`, `COPY "recent.jpg"`, `VIDEO "portrait.mp4"`} {
@@ -116,7 +116,7 @@ INSERT INTO ImagePositions SELECT id, -12.25, -47.5, -4 FROM Images;
 	if contents, err := os.ReadFile(recentSource); err != nil || !bytes.Equal(contents, original.Bytes()) {
 		t.Fatalf("original photo changed: %v", err)
 	}
-	if err := run(ctx, args, &out, &progress); err == nil || !strings.Contains(err.Error(), "destination already exists") {
+	if err := Run(ctx, args, &out, &progress); err == nil || !strings.Contains(err.Error(), "destination already exists") {
 		t.Fatalf("retry should refuse an existing destination file: %v", err)
 	}
 	altitude := -12.5

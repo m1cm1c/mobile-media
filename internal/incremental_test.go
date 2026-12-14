@@ -1,4 +1,4 @@
-package main
+package internal
 
 import (
 	"bytes"
@@ -43,7 +43,7 @@ INSERT INTO ImagePositions VALUES (1, NULL, NULL, 28);
 	invoke := func(mode string) (string, error) {
 		t.Helper()
 		var out, progress bytes.Buffer
-		err := run(ctx, []string{mode, "--digikam-db", database, "--source", source, "--destination", destination}, &out, &progress)
+		err := Run(ctx, []string{mode, "--digikam-db", database, "--source", source, "--destination", destination}, &out, &progress)
 		return out.String(), err
 	}
 	check := func(mode, expected string) {

@@ -12,7 +12,7 @@ go run . --stats
 
 The default source is `~/Pictures`. Use `--source` to select another directory, or `--workers` to change the maximum number of concurrent inspection processes. The scan inspects regular files and skips symlinks inside the source. A large collection stored on a hard drive can take tens of minutes to scan.
 
-The default estimate covers the entire Pictures directory, including media outside digiKam. The mobile archive draws from `~/Pictures/digiKam` and uses `~/Pictures/MobileMedia` as its destination. Edit the defaults and export settings in [config.go](config.go).
+The default estimate covers the entire Pictures directory, including media outside digiKam. The mobile archive draws from `~/Pictures/digiKam` and uses `~/Pictures/MobileMedia` as its destination. Edit the defaults and export settings in [config.go](internal/config.go).
 
 ```sh
 go run . --stats --source /path/to/collection > collection-stats.txt
@@ -28,7 +28,7 @@ The projection adds the measured size of recent originals to a JPEG size model f
 
 ## Preview an export
 
-`go run . --dry-run` previews the initial mobile archive using the digiKam source and MobileMedia destination from `config.go`. Use `--source` and `--destination` to preview a different pair.
+`go run . --dry-run` previews the initial mobile archive using the digiKam source and MobileMedia destination from `internal/config.go`. Use `--source` and `--destination` to preview a different pair.
 
 Export modes require `sqlite3` and `findmnt` and open digiKam’s core catalog read-only. By default they use `~/Pictures/digiKam/digikam4.db`. Use `--digikam-db /path/to/digikam4.db` for another catalog. The source must be a cataloged local collection or a folder inside one. The exporter resolves the collection through its stored volume identifier, then matches the album path and filename. Media hidden by another mounted filesystem are skipped. If the collection root is reached through a different volume, its digiKam collection UUID file must match the catalog. Volume labels must identify a single mount. The preview flags uncataloged media, missing or invalid dates, and occupied destination paths.
 

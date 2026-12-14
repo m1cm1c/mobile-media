@@ -1,4 +1,4 @@
-package main
+package internal
 
 import (
 	"bytes"
@@ -171,7 +171,7 @@ func TestStatsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, progress bytes.Buffer
-	if err := run(context.Background(), []string{"--stats", "--source", root, "--workers", "2"}, &out, &progress); err != nil {
+	if err := Run(context.Background(), []string{"--stats", "--source", root, "--workers", "2"}, &out, &progress); err != nil {
 		t.Fatal(err)
 	}
 	body := out.String()
