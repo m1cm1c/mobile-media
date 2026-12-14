@@ -128,7 +128,7 @@ func classifyExport(relative string, file *mediaFile, metadata catalogMetadata, 
 }
 
 func (file *mediaFile) needsConversion(older bool) bool {
-	return (file.kind == photo || file.kind == video) && older || file.oversizedVideo()
+	return ((file.kind == photo || file.kind == video) && older) || file.oversizedVideo()
 }
 
 func (file *mediaFile) oversizedVideo() bool {
