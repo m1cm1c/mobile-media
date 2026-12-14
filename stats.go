@@ -172,17 +172,17 @@ func (r *collectionReport) addPhoto(file *mediaFile, age, source string) {
 		resolution = fmt.Sprintf("%dx%d", file.width, file.height)
 	}
 	r.photos.resolutions.add(resolution, file.bytes)
-	switch age {
-	case recentAge:
-		r.originals.add(file.bytes)
-	case olderAge:
+	switch {
+	case file.needsConversion(age == olderAge):
 		if resolution == "Unknown" {
 			r.missingPhotoSize.add(file.bytes)
 			r.projectedPhotoBytes += jpegBytes(fallbackPhotoWidth, fallbackPhotoHeight)
 		} else {
 			r.projectedPhotoBytes += jpegBytes(file.width, file.height)
 		}
-	case unknownAge:
+	case age == recentAge:
+		r.originals.add(file.bytes)
+	case age == unknownAge:
 		r.unknownPolicy.add(file.bytes)
 	}
 }
@@ -196,12 +196,11 @@ func (r *collectionReport) addVideo(file *mediaFile, age, source string) {
 		r.videoDuration += file.duration
 		r.videoWithDuration.add(file.bytes)
 	}
-	large := file.bytes > largeVideoBytes
-	if large {
+	if file.oversizedVideo() {
 		r.oversized.add(file.bytes)
 	}
 	switch {
-	case large || age == olderAge:
+	case file.needsConversion(age == olderAge):
 		r.convertVideo.add(file.bytes)
 		r.projectedSeconds += file.duration
 		if file.duration == 0 {

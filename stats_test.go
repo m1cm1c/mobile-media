@@ -45,6 +45,7 @@ func TestPolicyAndProjection(t *testing.T) {
 	r.add(&exactlyGB)
 	overGB := exactlyGB
 	overGB.bytes++
+	overGB.modified = now.Add(time.Second)
 	r.add(&overGB)
 	oldAndLarge := overGB
 	oldAndLarge.modified = r.cutoff.Add(-time.Second)

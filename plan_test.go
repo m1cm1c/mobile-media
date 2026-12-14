@@ -24,6 +24,7 @@ func TestBuildExportPlan(t *testing.T) {
 		{path: filepath.Join(root, "missing.jpg"), kind: photo, format: "JPEG", modified: now,
 			dates: []dateCandidate{{"EXIF capture", "2024-01-03"}}},
 		{path: filepath.Join(root, "undated.jpg"), kind: photo, format: "JPEG", modified: now},
+		{path: filepath.Join(root, "undated.mov"), kind: video, format: "MOV", codec: "h264", bytes: largeVideoBytes + 1, modified: now},
 	}
 	catalog := map[string]catalogMetadata{
 		filepath.Join(root, "original.mp4"): {Date: "2026-12-01"},
@@ -31,6 +32,7 @@ func TestBuildExportPlan(t *testing.T) {
 		filepath.Join(root, "photo.jpg"):    {Date: "2026-12-01"},
 		filepath.Join(root, "clip.mov"):     {Date: "2026-12-01"},
 		filepath.Join(root, "undated.jpg"):  {},
+		filepath.Join(root, "undated.mov"):  {},
 	}
 	plan, err := buildExportPlan(root, files, catalog, now)
 	if err != nil {
@@ -47,6 +49,7 @@ func TestBuildExportPlan(t *testing.T) {
 		{blocked, "", "digiKam catalog has no usable capture date"},
 		{copyOriginal, "original.mp4", ""},
 		{reduceVideo, "clip.mp4", ""},
+		{blocked, "", "digiKam catalog has no usable capture date"},
 	}
 	if len(plan) != len(want) {
 		t.Fatalf("plan contains %d entries, want %d", len(plan), len(want))

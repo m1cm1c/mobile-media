@@ -115,15 +115,24 @@ func classifyExport(relative string, file *mediaFile, metadata catalogMetadata, 
 			break
 		}
 		entry.action, entry.target = copyOriginal, relative
-		if file.kind == video && (entry.date.Before(cutoff) || file.bytes > largeVideoBytes) {
-			entry.action = reduceVideo
-			entry.target = strings.TrimSuffix(relative, filepath.Ext(relative)) + "." + videoContainer
-		} else if file.kind == photo && entry.date.Before(cutoff) {
-			entry.action = reducePhoto
-			entry.target = strings.TrimSuffix(relative, filepath.Ext(relative)) + photoExtension
+		if file.needsConversion(entry.date.Before(cutoff)) {
+			stem := strings.TrimSuffix(relative, filepath.Ext(relative))
+			if file.kind == video {
+				entry.action, entry.target = reduceVideo, stem+"."+videoContainer
+			} else {
+				entry.action, entry.target = reducePhoto, stem+photoExtension
+			}
 		}
 	}
 	return entry
+}
+
+func (file *mediaFile) needsConversion(older bool) bool {
+	return (file.kind == photo || file.kind == video) && older || file.oversizedVideo()
+}
+
+func (file *mediaFile) oversizedVideo() bool {
+	return file.kind == video && file.bytes > largeVideoBytes
 }
 
 func assignExportTargets(entries []exportEntry) {
