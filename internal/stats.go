@@ -102,12 +102,6 @@ func newReport(root string, now time.Time) collectionReport {
 	}
 }
 
-func retentionCutoff(now time.Time) time.Time {
-	first := time.Date(now.Year(), now.Month()-retentionMonths, 1, now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location())
-	lastDay := time.Date(first.Year(), first.Month()+1, 0, 12, 0, 0, 0, now.Location()).Day()
-	return first.AddDate(0, 0, min(now.Day(), lastDay)-1)
-}
-
 const unknownAge = "Unknown age"
 
 var (

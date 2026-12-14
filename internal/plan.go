@@ -127,14 +127,6 @@ func classifyExport(relative string, file *mediaFile, metadata catalogMetadata, 
 	return entry
 }
 
-func (file *mediaFile) needsConversion(older bool) bool {
-	return ((file.kind == photo || file.kind == video) && older) || file.oversizedVideo()
-}
-
-func (file *mediaFile) oversizedVideo() bool {
-	return file.kind == video && file.bytes > largeVideoBytes
-}
-
 func assignExportTargets(entries []exportEntry) {
 	reserved := make(map[string]bool)
 	directories := make(map[string]bool)
