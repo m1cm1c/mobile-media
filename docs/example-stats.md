@@ -1,4 +1,4 @@
-```sh
+```text
 $ go run . --stats --source ~/Pictures/digiKam
 Enumerating regular files...
 Reading file metadata (24)
