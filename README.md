@@ -21,7 +21,11 @@ Run `go run . --stats` to analyze `~/Pictures` and estimate archive size. This m
 
 ## Proposed setup
 
-Use [Nextcloud](https://nextcloud.com) and [FolderSync](https://play.google.com/store/apps/details?id=dk.tacit.android.foldersync.lite). In FolderSync, add a folder pair of sync type "to right folder" where the left folder is your export folder of mobile-media in Nextcloud and the right folder is on your phone. Make sure to check "Sync deletions" in tab "Sync options".
+Use [Nextcloud](https://nextcloud.com) and [FolderSync](https://play.google.com/store/apps/details?id=dk.tacit.android.foldersync.lite).
+
+In Nextcloud's desktop client, ignore file name `.MobileMedia.mobile-media` (this is a directory that this app writes to frequently).
+
+In FolderSync, add a folder pair of sync type "to right folder" where the left folder is your export folder of mobile-media in Nextcloud and the right folder is on your phone. Make sure to check "Sync deletions" in tab "Sync options".
 
 For viewing the media, use [Aves Libre](https://f-droid.org/packages/deckers.thibault.aves.libre).
 
