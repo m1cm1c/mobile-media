@@ -13,6 +13,10 @@ go run . --stats --source /path/to/collection > collection-stats.txt
 
 The default source is all of `~/Pictures`, including media outside digiKam and any existing archive stored there. To estimate storage for the default export source, pass `--source ~/Pictures/digiKam`. Use `--workers N` to change the maximum number of concurrent inspection processes.
 
+## Example output
+
+Confer [example-stats.md](example-stats.md).
+
 ## Read the report
 
 ExifTool identifies media formats. Known media extensions let the report account for damaged or unsupported files when ExifTool cannot identify them. FFprobe inspects video streams for duration, resolution, codec, and frame rate. The report excludes audio files without a motion-video stream from media totals.

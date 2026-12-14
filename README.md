@@ -17,7 +17,7 @@ See the [export guide](docs/export.md) for custom paths, test batches, and archi
 
 ## Estimate storage
 
-Run `go run . --stats` to analyze `~/Pictures` and estimate archive size. This mode needs only Go, ExifTool, and FFprobe and works without digiKam. See the [statistics guide](docs/statistics.md) for custom paths and how to interpret the estimate.
+Run `go run . --stats` to analyze `~/Pictures` and estimate archive size. This mode needs only Go, ExifTool, and FFprobe and works without digiKam. See the [statistics guide](docs/statistics.md) for custom paths and how to interpret the estimate or view the [example output](docs/example-stats.md) to get an idea of what you will see.
 
 ## Proposed setup
 
