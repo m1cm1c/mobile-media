@@ -216,7 +216,7 @@ func readExportInputs(source string, entry exportEntry) (managedExport, error) {
 	if !info.Mode().IsRegular() {
 		return managedExport{}, fmt.Errorf("source media is not a regular file: %q", path)
 	}
-	sidecar, err := fingerprint(entry.sidecar)
+	sidecar, err := sidecarHash(entry.sidecar)
 	if err != nil {
 		return managedExport{}, err
 	}
@@ -230,7 +230,7 @@ func readExportInputs(source string, entry exportEntry) (managedExport, error) {
 			audioBitrateKbps, x265CutreeMinEdge)
 	}
 	return managedExport{Source: entry.source, Target: entry.target, Action: entry.action,
-		Profile: profile, Media: stamp(info), Sidecar: sidecar.Hash}, nil
+		Profile: profile, Media: stamp(info), Sidecar: sidecar}, nil
 }
 
 func sameEncoding(a, b managedExport) bool {

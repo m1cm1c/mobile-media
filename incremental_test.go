@@ -55,12 +55,32 @@ func TestIncrementalExport(t *testing.T) {
 		}
 	}
 	check("--export", "Changes: 2 | Unchanged: 0")
-	check("--export", "Changes: 0 | Unchanged: 2")
 	path := filepath.Join(destination, "one.jpg")
 	before, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sidecarPath := filepath.Join(source, "one.jpg.xmp")
+	sidecar, err := os.ReadFile(sidecarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reordered := bytes.Replace(sidecar,
+		[]byte("rdf:about=''\n  xmlns:dc='http://purl.org/dc/elements/1.1/'"),
+		[]byte("xmlns:dc='http://purl.org/dc/elements/1.1/'\n  rdf:about=''"), 1)
+	if bytes.Equal(sidecar, reordered) {
+		t.Fatal("could not reorder sidecar attributes")
+	}
+	if err := os.WriteFile(sidecarPath, reordered, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("--dry-run", "Changes: 0 | Unchanged: 2")
+	check("--export", "Changes: 0 | Unchanged: 2")
+	afterReorder, err := os.Stat(path)
+	if err != nil || stamp(before) != stamp(afterReorder) {
+		t.Fatalf("attribute reordering changed the destination: %v", err)
+	}
+
 	hashImage := func() string {
 		t.Helper()
 		value, err := exec.CommandContext(ctx, exifToolCommand, "-config", "", "-api", "RequestAll=3", "-s3", "-ImageDataHash", path).Output()
@@ -188,7 +208,7 @@ func TestLargePruneNeedsApproval(t *testing.T) {
 		{path: sourceFile, kind: photo, format: "JPEG"},
 		{path: sourceFile + ".xmp", format: "XMP", dates: []dateCandidate{{"XMP capture", "2020-02-03"}}},
 	} {
-		if err := os.WriteFile(file.path, []byte("fixture"), 0600); err != nil {
+		if err := os.WriteFile(file.path, []byte("<fixture/>"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(file.path)
