@@ -18,3 +18,9 @@ See the [export guide](docs/export.md) for custom paths, test batches, and archi
 ## Estimate storage
 
 Run `go run . --stats` to analyze `~/Pictures` and estimate archive size. This mode needs only Go, ExifTool, and FFprobe and works without digiKam. See the [statistics guide](docs/statistics.md) for custom paths and how to interpret the estimate.
+
+## Proposed setup
+
+Use Nextcloud and FolderSync (Android app). In FolderSync, add a folder pair of sync type "to right folder" where the left folder is your export folder of mobile-media in Nextcloud and the right folder is on your phone. Make sure to check "Sync deletions" in tab "Sync options".
+
+For viewing the media, use Aves Libre.
