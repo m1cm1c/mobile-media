@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"image"
 	"image/jpeg"
 	"os"
@@ -19,19 +18,21 @@ func TestBuildExportPlan(t *testing.T) {
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	files := []mediaFile{
 		{path: filepath.Join(root, "original.mp4"), kind: video, format: "MP4", codec: "h264"},
-		{path: filepath.Join(root, "original.mp4.xmp"), format: "XMP", dates: []dateCandidate{{"XMP capture", "2026-12-01"}}},
 		{path: filepath.Join(root, "photo.heic"), kind: photo, format: "HEIC"},
-		{path: filepath.Join(root, "photo.heic.xmp"), format: "XMP", dates: []dateCandidate{{"XMP capture", "2024-01-03"}}},
 		{path: filepath.Join(root, "photo.jpg"), kind: photo, format: "JPEG"},
-		{path: filepath.Join(root, "photo.jpg.xmp"), format: "XMP", dates: []dateCandidate{{"XMP capture", "2026-12-01"}}},
 		{path: filepath.Join(root, "clip.mov"), kind: video, format: "MOV", codec: "h264", bytes: largeVideoBytes + 1},
-		{path: filepath.Join(root, "clip.mov.xmp"), format: "XMP", dates: []dateCandidate{{"XMP capture", "2026-12-01"}}},
 		{path: filepath.Join(root, "missing.jpg"), kind: photo, format: "JPEG", modified: now,
 			dates: []dateCandidate{{"EXIF capture", "2024-01-03"}}},
 		{path: filepath.Join(root, "undated.jpg"), kind: photo, format: "JPEG", modified: now},
-		{path: filepath.Join(root, "undated.jpg.xmp"), format: "XMP", dates: []dateCandidate{{"Embedded creation", "2024-01-03"}}},
 	}
-	plan, err := buildExportPlan(root, files, now)
+	catalog := map[string]catalogMetadata{
+		filepath.Join(root, "original.mp4"): {Date: "2026-12-01"},
+		filepath.Join(root, "photo.heic"):   {Date: "2024-01-03"},
+		filepath.Join(root, "photo.jpg"):    {Date: "2026-12-01"},
+		filepath.Join(root, "clip.mov"):     {Date: "2026-12-01"},
+		filepath.Join(root, "undated.jpg"):  {},
+	}
+	plan, err := buildExportPlan(root, files, catalog, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,8 +43,8 @@ func TestBuildExportPlan(t *testing.T) {
 	}{
 		{reducePhoto, "photo.heic.jpg", ""},
 		{copyOriginal, "photo.jpg", ""},
-		{blocked, "", "missing filename.ext.xmp sidecar"},
-		{blocked, "", "sidecar has no usable capture date"},
+		{blocked, "", "missing from digiKam catalog"},
+		{blocked, "", "digiKam catalog has no usable capture date"},
 		{copyOriginal, "original.mp4", ""},
 		{reduceVideo, "clip.mp4", ""},
 	}
@@ -73,30 +74,27 @@ func TestDryRunCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"album/altes Foto.jpg", "without-sidecar.jpg", ".dtrash/trash.jpg"} {
+	for _, name := range []string{"album/altes Foto.jpg", "uncataloged.jpg", ".dtrash/trash.jpg"} {
 		path := filepath.Join(root, name)
 		if err := os.WriteFile(path, pixels.Bytes(), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if name == "without-sidecar.jpg" {
-			continue
-		}
-		xmp := fmt.Sprintf(`<x:xmpmeta xmlns:x="adobe:ns:meta/">
- <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" photoshop:DateCreated="%s"/>
- </rdf:RDF>
-</x:xmpmeta>`, time.Now().AddDate(-2, 0, 0).Format(time.RFC3339))
-		if err := os.WriteFile(path+".xmp", []byte(xmp), 0600); err != nil {
-			t.Fatal(err)
-		}
+	}
+	database := catalogFixture(t, root)
+	catalogSQL(t, database, `
+INSERT INTO Images VALUES (1, 2, 'altes Foto.jpg', 1, 1), (2, 1, 'uncataloged.jpg', 3, 1);
+INSERT INTO ImageInformation VALUES (1, '2020-02-03T04:05:06', NULL);
+`)
+	if err := os.WriteFile(filepath.Join(root, "uncataloged.jpg.xmp"), []byte("ignored XMP"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	var out, progress bytes.Buffer
-	if err := run(context.Background(), []string{"--dry-run", "--source", root, "--destination", destination}, &out, &progress); err != nil {
+	if err := run(context.Background(), []string{"--dry-run", "--digikam-db", database, "--source", root, "--destination", destination}, &out, &progress); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{
 		`JPEG "album/altes Foto.jpg" -> "album/altes Foto.jpg"`,
-		`BLOCKED "without-sidecar.jpg": missing filename.ext.xmp sidecar`,
+		`BLOCKED "uncataloged.jpg": missing from digiKam catalog`,
 		"Copy: 0 | JPEG: 1 | Video: 0 | Blocked: 1",
 	} {
 		if !strings.Contains(out.String(), expected) {

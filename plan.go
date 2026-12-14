@@ -25,7 +25,7 @@ const (
 
 type exportEntry struct {
 	source, target string
-	sidecar        string
+	metadata       catalogMetadata
 	kind           mediaKind
 	shortEdge      int
 	action         exportAction
@@ -78,15 +78,7 @@ func withinDirectory(root, path string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-func buildExportPlan(root string, files []mediaFile, now time.Time) ([]exportEntry, error) {
-	sidecars := make(map[string]*mediaFile)
-	for i := range files {
-		file := &files[i]
-		if extension(file.path) == "xmp" {
-			sidecars[strings.TrimSuffix(file.path, filepath.Ext(file.path))] = file
-		}
-	}
-
+func buildExportPlan(root string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time) ([]exportEntry, error) {
 	cutoff := retentionCutoff(now)
 	var entries []exportEntry
 	for i := range files {
@@ -98,7 +90,8 @@ func buildExportPlan(root string, files []mediaFile, now time.Time) ([]exportEnt
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, classifyExport(relative, file, sidecars[file.path], cutoff, now))
+		metadata, found := catalog[file.path]
+		entries = append(entries, classifyExport(relative, file, metadata, found, cutoff, now))
 	}
 	assignExportTargets(entries)
 	slices.SortStableFunc(entries, func(a, b exportEntry) int {
@@ -107,20 +100,18 @@ func buildExportPlan(root string, files []mediaFile, now time.Time) ([]exportEnt
 	return entries, nil
 }
 
-func classifyExport(relative string, file, sidecar *mediaFile, cutoff, now time.Time) exportEntry {
+func classifyExport(relative string, file *mediaFile, metadata catalogMetadata, found bool, cutoff, now time.Time) exportEntry {
 	entry := exportEntry{source: relative, kind: file.kind, shortEdge: min(file.width, file.height), action: blocked}
 	switch {
 	case file.format == "Unknown" || file.kind == video && (file.codec == "" || file.codec == "unknown"):
 		entry.reason = "could not identify media"
-	case sidecar == nil:
-		entry.reason = "missing filename.ext.xmp sidecar"
-	case sidecar.format != "XMP":
-		entry.reason = "could not read XMP sidecar"
+	case !found:
+		entry.reason = "missing from digiKam catalog"
 	default:
-		entry.sidecar = sidecar.path
-		entry.date = sidecarCaptureDate(sidecar, now)
-		if entry.date.IsZero() {
-			entry.reason = "sidecar has no usable capture date"
+		entry.metadata = metadata
+		entry.date = parseDate(metadata.Date, now.Location())
+		if entry.date.IsZero() || entry.date.After(now) {
+			entry.reason = "digiKam catalog has no usable capture date"
 			break
 		}
 		entry.action, entry.target = copyOriginal, relative
@@ -133,17 +124,6 @@ func classifyExport(relative string, file, sidecar *mediaFile, cutoff, now time.
 		}
 	}
 	return entry
-}
-
-func sidecarCaptureDate(sidecar *mediaFile, now time.Time) time.Time {
-	for _, candidate := range sidecar.dates {
-		if candidate.label == "XMP capture" {
-			if date := parseDate(candidate.value, now.Location()); !date.IsZero() && !date.After(now) {
-				return date
-			}
-		}
-	}
-	return time.Time{}
 }
 
 func assignExportTargets(entries []exportEntry) {
@@ -205,8 +185,8 @@ func destinationConflict(root, relative string) (string, error) {
 	return "", nil
 }
 
-func writeExportPlan(out io.Writer, source, destination string, files []mediaFile, now time.Time) error {
-	entries, err := buildExportPlan(source, files, now)
+func writeExportPlan(out io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time) error {
+	entries, err := buildExportPlan(source, files, catalog, now)
 	if err != nil {
 		return err
 	}

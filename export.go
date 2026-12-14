@@ -4,15 +4,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-func exportSamples(ctx context.Context, out io.Writer, source, destination string, files []mediaFile, now time.Time) error {
-	entries, err := buildExportPlan(source, files, now)
+func exportSamples(ctx context.Context, out io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time) error {
+	entries, err := buildExportPlan(source, files, catalog, now)
 	if err != nil {
 		return err
 	}
@@ -92,7 +95,7 @@ func renderExport(ctx context.Context, source, output string, entry exportEntry)
 	if err != nil {
 		return err
 	}
-	return embedSidecar(ctx, output, entry)
+	return embedCatalogMetadata(ctx, output, entry)
 }
 
 func copyMedia(source, output string) error {
@@ -137,14 +140,14 @@ func encodeVideo(ctx context.Context, source, output string, shortEdge int) erro
 	return nil
 }
 
-func embedSidecar(ctx context.Context, output string, entry exportEntry) error {
+func embedCatalogMetadata(ctx context.Context, output string, entry exportEntry) error {
 	xmpDate := entry.date.Format("2006:01:02 15:04:05.999999999Z07:00")
 	xmpFields := []string{
 		"-XMP-dc:Subject", "-XMP-lr:HierarchicalSubject", "-XMP-digiKam:TagsList",
 		"-XMP-dc:Description", "-XMP-dc:Title", "-XMP-xmp:Rating",
 		"-XMP-exif:GPSLatitude", "-XMP-exif:GPSLongitude", "-XMP-exif:GPSAltitude", "-XMP-exif:GPSAltitudeRef"}
 	args := []string{"-config", "", "-m", "-overwrite_original", "-api", "QuickTimeUTC=1"}
-	// Clear fields managed by the sidecar before copying current values. A
+	// Clear managed fields before writing current values. A
 	// field removed from digiKam must also disappear from a mobile copy.
 	for _, field := range xmpFields {
 		args = append(args, field+"=")
@@ -158,27 +161,76 @@ func embedSidecar(ctx context.Context, output string, entry exportEntry) error {
 			args = append(args, "-IPTC:Keywords=", "-IPTC:ObjectName=", "-IPTC:Caption-Abstract=")
 		}
 	}
-	args = append(args, "-TagsFromFile", entry.sidecar)
-	args = append(args, xmpFields...)
+	metadata := entry.metadata
+	write := func(field, value string) {
+		if value != "" {
+			args = append(args, field+"="+value)
+		}
+	}
+	var subjects []string
+	for _, tag := range metadata.Tags {
+		subjects = append(subjects, tag.Name)
+		args = append(args, "-XMP-digiKam:TagsList="+tag.Path,
+			"-XMP-lr:HierarchicalSubject="+strings.ReplaceAll(tag.Path, "/", "|"))
+	}
+	slices.Sort(subjects)
+	subjects = slices.Compact(subjects)
+	for _, subject := range subjects {
+		args = append(args, "-XMP-dc:Subject="+subject)
+	}
+	write("-XMP-dc:Title", metadata.Title)
+	write("-XMP-dc:Description", metadata.Caption)
+	if metadata.Rating != nil && *metadata.Rating >= 0 {
+		write("-XMP-xmp:Rating", strconv.Itoa(*metadata.Rating))
+	}
 	args = append(args, "-XMP-exif:DateTimeOriginal="+xmpDate, "-XMP-photoshop:DateCreated="+xmpDate)
 	if entry.kind == video {
 		args = append(args, "-Keys:CreationDate="+xmpDate,
-			"-QuickTime:CreateDate="+entry.date.UTC().Format("2006:01:02 15:04:05")+"+00:00",
-			"-Keys:Title<XMP-dc:Title", "-Keys:Description<XMP-dc:Description", "-Keys:Keywords<XMP-dc:Subject",
-			"-Keys:GPSCoordinates<${XMP-exif:GPSLatitude#} ${XMP-exif:GPSLongitude#}")
+			"-QuickTime:CreateDate="+entry.date.UTC().Format("2006:01:02 15:04:05")+"+00:00")
+		write("-Keys:Title", metadata.Title)
+		write("-Keys:Description", metadata.Caption)
+		write("-Keys:Keywords", strings.Join(subjects, ", "))
 	} else {
 		args = append(args,
 			"-EXIF:DateTimeOriginal="+entry.date.Format("2006:01:02 15:04:05"),
-			"-EXIF:OffsetTimeOriginal="+entry.date.Format("-07:00"),
-			"-EXIF:GPSLatitude<XMP-exif:GPSLatitude", "-EXIF:GPSLongitude<XMP-exif:GPSLongitude",
-			"-EXIF:GPSLatitudeRef<Composite:GPSLatitudeRef", "-EXIF:GPSLongitudeRef<Composite:GPSLongitudeRef",
-			"-EXIF:GPSAltitude<XMP-exif:GPSAltitude", "-EXIF:GPSAltitudeRef<XMP-exif:GPSAltitudeRef")
+			"-EXIF:OffsetTimeOriginal="+entry.date.Format("-07:00"))
 		if jpeg {
-			args = append(args, "-IPTC:CodedCharacterSet=UTF8", "-IPTC:Keywords<XMP-dc:Subject",
-				"-IPTC:ObjectName<XMP-dc:Title", "-IPTC:Caption-Abstract<XMP-dc:Description")
+			args = append(args, "-IPTC:CodedCharacterSet=UTF8")
+			for _, subject := range subjects {
+				args = append(args, "-IPTC:Keywords="+subject)
+			}
+			write("-IPTC:ObjectName", metadata.Title)
+			write("-IPTC:Caption-Abstract", metadata.Caption)
 		}
 		if entry.action == reducePhoto {
 			args = append(args, "-EXIF:Orientation#=1", "-XMP-tiff:Orientation#=1")
+		}
+	}
+	number := func(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
+	if metadata.Latitude != nil && metadata.Longitude != nil {
+		lat, lon := *metadata.Latitude, *metadata.Longitude
+		write("-XMP-exif:GPSLatitude", number(lat))
+		write("-XMP-exif:GPSLongitude", number(lon))
+		if entry.kind == video {
+			write("-Keys:GPSCoordinates", number(lat)+" "+number(lon))
+		} else {
+			write("-GPS:GPSLatitude", number(math.Abs(lat)))
+			write("-GPS:GPSLongitude", number(math.Abs(lon)))
+			write("-GPS:GPSLatitudeRef", number(lat))
+			write("-GPS:GPSLongitudeRef", number(lon))
+		}
+	}
+	if metadata.Altitude != nil {
+		alt := *metadata.Altitude
+		ref := "0"
+		if alt < 0 {
+			ref = "1"
+		}
+		write("-XMP-exif:GPSAltitude", number(math.Abs(alt)))
+		write("-XMP-exif:GPSAltitudeRef#", ref)
+		if entry.kind != video {
+			write("-GPS:GPSAltitude", number(math.Abs(alt)))
+			write("-GPS:GPSAltitudeRef#", ref)
 		}
 	}
 	return runMediaTool(ctx, "", exifToolCommand, append(args, "--", output)...)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,8 +28,8 @@ type exportChange struct {
 	deletedSource string
 }
 
-func runIncremental(ctx context.Context, out io.Writer, source, destination string, files []mediaFile, now time.Time, readOnly, allowLargePrune bool) error {
-	entries, err := buildExportPlan(source, files, now)
+func runIncremental(ctx context.Context, out io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time, readOnly, allowLargePrune bool) error {
+	entries, err := buildExportPlan(source, files, catalog, now)
 	if err != nil {
 		return err
 	}
@@ -188,15 +189,14 @@ func describeDesiredExports(ctx context.Context, source string, files []mediaFil
 		if entry.action == blocked {
 			return nil, fmt.Errorf("cannot export %q: %s", entry.source, entry.reason)
 		}
-		for _, path := range []string{filepath.Join(source, entry.source), entry.sidecar} {
-			info, err := os.Lstat(path)
-			if err != nil {
-				return nil, err
-			}
-			file := scanned[path]
-			if file == nil || info.Size() != file.bytes || !info.ModTime().Equal(file.modified) {
-				return nil, fmt.Errorf("source changed during inspection: %q", path)
-			}
+		path := filepath.Join(source, entry.source)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		file := scanned[path]
+		if file == nil || info.Size() != file.bytes || !info.ModTime().Equal(file.modified) {
+			return nil, fmt.Errorf("source changed during inspection: %q", path)
 		}
 		input, err := readExportInputs(source, entry)
 		if err != nil {
@@ -216,9 +216,17 @@ func readExportInputs(source string, entry exportEntry) (managedExport, error) {
 	if !info.Mode().IsRegular() {
 		return managedExport{}, fmt.Errorf("source media is not a regular file: %q", path)
 	}
-	sidecar, err := sidecarHash(entry.sidecar)
+	metadata, err := json.Marshal(struct {
+		CaptureTime time.Time
+		catalogMetadata
+	}{entry.date, entry.metadata})
 	if err != nil {
 		return managedExport{}, err
+	}
+	metadataHash := digest(metadata)
+	if entry.metadata.Altitude != nil && (entry.metadata.Latitude == nil || entry.metadata.Longitude == nil) {
+		// Refresh copies written before altitude could be exported on its own.
+		metadataHash = "altitude-v1:" + metadataHash
 	}
 	profile := "original-v1"
 	switch entry.action {
@@ -230,7 +238,7 @@ func readExportInputs(source string, entry exportEntry) (managedExport, error) {
 			audioBitrateKbps, x265CutreeMinEdge)
 	}
 	return managedExport{Source: entry.source, Target: entry.target, Action: entry.action,
-		Profile: profile, Media: stamp(info), Sidecar: sidecar}, nil
+		Profile: profile, Media: stamp(info), Metadata: metadataHash}, nil
 }
 
 func sameEncoding(a, b managedExport) bool {
@@ -275,7 +283,7 @@ func planIncremental(ctx context.Context, source, destination string, desired []
 		}
 		sameMedia := owned && sameEncoding(old, item.record)
 		previous := stamp != nil && *stamp == old.Output.Stamp
-		if previous && sameMedia && old.Sidecar == item.record.Sidecar && old.Source == item.source {
+		if previous && sameMedia && old.Metadata == item.record.Metadata && old.Source == item.source {
 			unchanged++
 			continue
 		}
@@ -486,8 +494,8 @@ func prepareExportOutput(ctx context.Context, archive archiveIdentity, staged st
 		if copied.Hash != reused.Hash {
 			return nil, fmt.Errorf("reusable export %q changed during copying", reuse.Target)
 		}
-		if item.record.Sidecar != reuse.Sidecar {
-			if err := embedSidecar(ctx, staged, item.exportEntry); err != nil {
+		if item.record.Metadata != reuse.Metadata {
+			if err := embedCatalogMetadata(ctx, staged, item.exportEntry); err != nil {
 				return nil, err
 			}
 		}
@@ -497,7 +505,7 @@ func prepareExportOutput(ctx context.Context, archive archiveIdentity, staged st
 		return nil, err
 	}
 	if input != item.record {
-		return nil, errors.New("source media or sidecar changed during export")
+		return nil, errors.New("source media changed during export")
 	}
 	if err := syncOutput(staged); err != nil {
 		return nil, err

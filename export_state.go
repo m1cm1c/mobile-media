@@ -39,13 +39,13 @@ type managedOutput struct {
 }
 
 type managedExport struct {
-	Source  string
-	Target  string
-	Action  exportAction
-	Profile string
-	Media   fileStamp
-	Sidecar string
-	Output  managedOutput
+	Source   string
+	Target   string
+	Action   exportAction
+	Profile  string
+	Media    fileStamp
+	Metadata string
+	Output   managedOutput
 }
 
 type archiveIdentity struct {

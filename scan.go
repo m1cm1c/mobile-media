@@ -66,6 +66,9 @@ func inventory(ctx context.Context, root, excludedDir string) ([]mediaFile, trav
 			}
 			return nil
 		}
+		if extension(path) == "xmp" {
+			return nil
+		}
 		if !entry.Type().IsRegular() {
 			traversal.skipped++
 			return nil

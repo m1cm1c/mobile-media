@@ -26,25 +26,24 @@ func TestIncrementalExport(t *testing.T) {
 	if err := jpeg.Encode(&jpegBytes, image.NewRGBA(image.Rect(0, 0, 64, 32)), nil); err != nil {
 		t.Fatal(err)
 	}
-	writeSidecar := func(name string, fields ...string) {
-		t.Helper()
-		path := filepath.Join(source, name+".xmp")
-		args := []string{"-config", "", "-overwrite_original", "-XMP-photoshop:DateCreated=2020:02:03 04:05:06+01:00"}
-		args = append(args, fields...)
-		if err := runMediaTool(ctx, "", exifToolCommand, append(args, path)...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	database := catalogFixture(t, source)
+	catalogSQL(t, database, `
+INSERT INTO Images VALUES (1, 1, 'one.jpg', 1, 1), (2, 1, 'two.jpg', 1, 1);
+INSERT INTO ImageInformation SELECT id, '2020-02-03T04:05:06', NULL FROM Images;
+INSERT INTO Tags VALUES (1, 0, 'Original tag'), (2, 0, 'Revised tag'), (3, 0, 'Second tag');
+INSERT INTO ImageTags SELECT id, 1 FROM Images;
+INSERT INTO ImageComments (imageid, type, language, comment) SELECT id, 1, 'x-default', 'Original caption' FROM Images;
+INSERT INTO ImagePositions VALUES (1, NULL, NULL, 28);
+`)
 	for _, name := range []string{"one.jpg", "two.jpg"} {
 		if err := os.WriteFile(filepath.Join(source, name), jpegBytes.Bytes(), 0600); err != nil {
 			t.Fatal(err)
 		}
-		writeSidecar(name, "-XMP-dc:Subject=Original tag", "-XMP-dc:Description=Original caption")
 	}
 	invoke := func(mode string) (string, error) {
 		t.Helper()
 		var out, progress bytes.Buffer
-		err := run(ctx, []string{mode, "--source", source, "--destination", destination}, &out, &progress)
+		err := run(ctx, []string{mode, "--digikam-db", database, "--source", source, "--destination", destination}, &out, &progress)
 		return out.String(), err
 	}
 	check := func(mode, expected string) {
@@ -60,25 +59,29 @@ func TestIncrementalExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sidecarPath := filepath.Join(source, "one.jpg.xmp")
-	sidecar, err := os.ReadFile(sidecarPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reordered := bytes.Replace(sidecar,
-		[]byte("rdf:about=''\n  xmlns:dc='http://purl.org/dc/elements/1.1/'"),
-		[]byte("xmlns:dc='http://purl.org/dc/elements/1.1/'\n  rdf:about=''"), 1)
-	if bytes.Equal(sidecar, reordered) {
-		t.Fatal("could not reorder sidecar attributes")
-	}
-	if err := os.WriteFile(sidecarPath, reordered, 0600); err != nil {
-		t.Fatal(err)
-	}
 	check("--dry-run", "Changes: 0 | Unchanged: 2")
 	check("--export", "Changes: 0 | Unchanged: 2")
-	afterReorder, err := os.Stat(path)
-	if err != nil || stamp(before) != stamp(afterReorder) {
-		t.Fatalf("attribute reordering changed the destination: %v", err)
+	unchanged, err := os.Stat(path)
+	if err != nil || stamp(before) != stamp(unchanged) {
+		t.Fatalf("unchanged catalog metadata changed the destination: %v", err)
+	}
+
+	state := exportStatePath(destination)
+	var record managedExport
+	if err := readStateJSON(recordPath(state, "one.jpg"), &record); err != nil {
+		t.Fatal(err)
+	}
+	record.Metadata = strings.TrimPrefix(record.Metadata, "altitude-v1:")
+	if err := writeStateJSON(recordPath(state, "one.jpg"), record); err != nil {
+		t.Fatal(err)
+	}
+	check("--dry-run", `METADATA "one.jpg"`)
+	record.Metadata = ""
+	if err := writeStateJSON(recordPath(state, "one.jpg"), struct {
+		managedExport
+		Sidecar string
+	}{record, "old-xmp-digest"}); err != nil {
+		t.Fatal(err)
 	}
 
 	hashImage := func() string {
@@ -90,7 +93,12 @@ func TestIncrementalExport(t *testing.T) {
 		return string(value)
 	}
 	encoded := hashImage()
-	writeSidecar("one.jpg", "-XMP-dc:Subject=Revised tag", "-XMP-dc:Description=")
+	check("--dry-run", `METADATA "one.jpg"`)
+	catalogSQL(t, database, `
+UPDATE ImageTags SET tagid = 2 WHERE imageid = 1;
+INSERT INTO ImageTags VALUES (1, 3);
+DELETE FROM ImageComments WHERE imageid = 1;
+`)
 	check("--dry-run", `METADATA "one.jpg"`)
 	stillBefore, err := os.Stat(path)
 	if err != nil || !os.SameFile(before, stillBefore) {
@@ -101,19 +109,18 @@ func TestIncrementalExport(t *testing.T) {
 		t.Fatal("metadata update recompressed the JPEG")
 	}
 	tags, err := exec.CommandContext(ctx, exifToolCommand, "-config", "", "-s3", "-Subject", "-Keywords", "-Description", "-Caption-Abstract", path).Output()
-	if err != nil || strings.Contains(string(tags), "Original") || !strings.Contains(string(tags), "Revised tag") {
-		t.Fatalf("sidecar changes were not applied to XMP and IPTC: %s %v", tags, err)
+	if err != nil || strings.Contains(string(tags), "Original") || strings.Count(string(tags), "Revised tag") != 2 || strings.Count(string(tags), "Second tag") != 2 {
+		t.Fatalf("catalog changes were not applied to XMP and IPTC: %s %v", tags, err)
 	}
 
 	unrelated := filepath.Join(destination, "unrelated.dat")
 	if err := os.WriteFile(unrelated, []byte("keep me"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{"", ".xmp"} {
-		if err := os.Rename(filepath.Join(source, "two.jpg"+suffix), filepath.Join(source, "renamed.jpg"+suffix)); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Rename(filepath.Join(source, "two.jpg"), filepath.Join(source, "renamed.jpg")); err != nil {
+		t.Fatal(err)
 	}
+	catalogSQL(t, database, "UPDATE Images SET name = 'renamed.jpg' WHERE id = 2")
 	check("--export", `RELOCATE "renamed.jpg"`)
 	if _, err := os.Stat(filepath.Join(destination, "two.jpg")); !os.IsNotExist(err) {
 		t.Fatalf("stale export was not removed: %v", err)
@@ -203,22 +210,16 @@ func TestLargePruneNeedsApproval(t *testing.T) {
 		}
 	}
 	sourceFile := filepath.Join(source, "retained.jpg")
-	var files []mediaFile
-	for _, file := range []mediaFile{
-		{path: sourceFile, kind: photo, format: "JPEG"},
-		{path: sourceFile + ".xmp", format: "XMP", dates: []dateCandidate{{"XMP capture", "2020-02-03"}}},
-	} {
-		if err := os.WriteFile(file.path, []byte("<fixture/>"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		info, err := os.Stat(file.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file.bytes, file.modified = info.Size(), info.ModTime()
-		files = append(files, file)
+	if err := os.WriteFile(sourceFile, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	err = runIncremental(context.Background(), &bytes.Buffer{}, source, destination, files, files[0].modified, false, false)
+	info, err := os.Stat(sourceFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []mediaFile{{path: sourceFile, kind: photo, format: "JPEG", bytes: info.Size(), modified: info.ModTime()}}
+	catalog := map[string]catalogMetadata{sourceFile: {Date: "2020-02-03"}}
+	err = runIncremental(context.Background(), &bytes.Buffer{}, source, destination, files, catalog, info.ModTime(), false, false)
 	if err == nil || !strings.Contains(err.Error(), "large prune") {
 		t.Fatalf("large prune did not stop the export: %v", err)
 	}

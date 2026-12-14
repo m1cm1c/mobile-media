@@ -69,7 +69,7 @@ func (r *collectionReport) write(out io.Writer) error {
 	}
 
 	fmt.Fprintln(w, "\nDates prefer embedded capture and creation metadata, then filesystem mtime.")
-	fmt.Fprintln(w, "Dates without zones use local time. Future dates are ignored. Sidecar files and digiKam databases are outside date inspection.")
+	fmt.Fprintln(w, "Dates without zones use local time. Future dates are ignored. Date inspection uses embedded metadata and filesystem modification times.")
 	writeDistribution(w, "Other recognized files by format (excluded from media totals)", r.otherFormats)
 	writeDistribution(w, "Unrecognized files by extension (excluded from projections)", r.unknownFormats)
 	writeTally(w, "Files with no ExifTool result", r.metadataUnavailable)
