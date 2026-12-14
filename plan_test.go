@@ -69,10 +69,14 @@ func TestDryRunCommand(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	canonicalHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sourceDefault := "fixtures/collection"
 	destinationDefault := "fixtures/archive"
-	root := filepath.Join(home, sourceDefault)
-	destination := filepath.Join(home, destinationDefault)
+	root := filepath.Join(canonicalHome, sourceDefault)
+	destination := filepath.Join(canonicalHome, destinationDefault)
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
