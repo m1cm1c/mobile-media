@@ -399,50 +399,10 @@ func applyExportChange(ctx context.Context, parent *os.Root, state string, archi
 		}
 		defer os.RemoveAll(work)
 		staged = filepath.Join(work, "media"+filepath.Ext(change.target))
-		item := change.desired
-		if change.reuse == nil {
-			if err := renderExport(ctx, filepath.Join(source, item.source), staged, item.exportEntry); err != nil {
-				return err
-			}
-		} else {
-			reused, err := currentOutput(destination, change.reuse.Target)
-			if err != nil {
-				return err
-			}
-			if reused == nil || reused.Hash != change.reuse.Output.Hash {
-				return fmt.Errorf("reusable export %q changed", change.reuse.Target)
-			}
-			if err := copyMedia(filepath.Join(destination, change.reuse.Target), staged); err != nil {
-				return err
-			}
-			copied, err := fingerprint(staged)
-			if err != nil {
-				return err
-			}
-			if copied.Hash != reused.Hash {
-				return fmt.Errorf("reusable export %q changed during copying", change.reuse.Target)
-			}
-			if item.record.Sidecar != change.reuse.Sidecar {
-				if err := embedSidecar(ctx, staged, item.exportEntry); err != nil {
-					return err
-				}
-			}
-		}
-		input, err := readExportInputs(source, item.exportEntry)
+		pending.After, err = prepareExportOutput(ctx, archive, staged, change.desired, change.reuse)
 		if err != nil {
 			return err
 		}
-		if input != item.record {
-			return errors.New("source media or sidecar changed during export")
-		}
-		if err := syncOutput(staged); err != nil {
-			return err
-		}
-		input.Output, err = fingerprint(staged)
-		if err != nil {
-			return err
-		}
-		pending.After = &input
 	}
 
 	current, err := currentOutput(destination, change.target)
@@ -500,6 +460,53 @@ func applyExportChange(ctx context.Context, parent *os.Root, state string, archi
 		}
 	}
 	return finishExportTransaction(state, pending)
+}
+
+func prepareExportOutput(ctx context.Context, archive archiveIdentity, staged string, item *desiredExport, reuse *managedExport) (*managedExport, error) {
+	source, destination := archive.Source, archive.Destination
+	if reuse == nil {
+		if err := renderExport(ctx, filepath.Join(source, item.source), staged, item.exportEntry); err != nil {
+			return nil, err
+		}
+	} else {
+		reused, err := currentOutput(destination, reuse.Target)
+		if err != nil {
+			return nil, err
+		}
+		if reused == nil || reused.Hash != reuse.Output.Hash {
+			return nil, fmt.Errorf("reusable export %q changed", reuse.Target)
+		}
+		if err := copyMedia(filepath.Join(destination, reuse.Target), staged); err != nil {
+			return nil, err
+		}
+		copied, err := fingerprint(staged)
+		if err != nil {
+			return nil, err
+		}
+		if copied.Hash != reused.Hash {
+			return nil, fmt.Errorf("reusable export %q changed during copying", reuse.Target)
+		}
+		if item.record.Sidecar != reuse.Sidecar {
+			if err := embedSidecar(ctx, staged, item.exportEntry); err != nil {
+				return nil, err
+			}
+		}
+	}
+	input, err := readExportInputs(source, item.exportEntry)
+	if err != nil {
+		return nil, err
+	}
+	if input != item.record {
+		return nil, errors.New("source media or sidecar changed during export")
+	}
+	if err := syncOutput(staged); err != nil {
+		return nil, err
+	}
+	input.Output, err = fingerprint(staged)
+	if err != nil {
+		return nil, err
+	}
+	return &input, nil
 }
 
 func syncOutput(path string) error {

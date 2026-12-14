@@ -14,7 +14,7 @@ func (r *collectionReport) write(out io.Writer) error {
 		r.root, r.now.Format(time.RFC3339), retentionMonths, r.cutoff.Format(time.RFC3339))
 	fmt.Fprintln(w, "Sizes use decimal units (1 GB = 1,000,000,000 bytes).")
 	writeTally(w, "Regular files examined", r.regular)
-	fmt.Fprintf(w, "Symlinks and other nonregular entries skipped: %d\n", r.skipped)
+	fmt.Fprintf(w, "Symlinks and other nonregular entries skipped: %d\n", r.traversal.skipped)
 	fmt.Fprintln(w, "\nMedia totals and share of photos plus videos")
 	combined := tally{r.photos.total.count + r.videos.total.count, r.photos.total.bytes + r.videos.total.bytes}
 	writeTally(w, "All photos and videos", combined)
@@ -74,7 +74,7 @@ func (r *collectionReport) write(out io.Writer) error {
 	writeDistribution(w, "Unrecognized files by extension (excluded from projections)", r.unknownFormats)
 	writeTally(w, "Files with no ExifTool result", r.metadataUnavailable)
 	writeIssues(w, "Files with inspection warnings or failures", r.inspectionIssues)
-	writeIssues(w, "Traversal errors", r.walkIssues)
+	writeIssues(w, "Traversal errors", r.traversal.issues)
 	return w.Flush()
 }
 

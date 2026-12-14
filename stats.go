@@ -82,9 +82,9 @@ type collectionReport struct {
 	regular                                tally
 	otherFormats, unknownFormats           distribution
 	codecs, frameRates                     distribution
-	skipped                                int
+	traversal                              traversalStats
 	metadataUnavailable                    tally
-	inspectionIssues, walkIssues           issues
+	inspectionIssues                       issues
 	videoDuration, projectedSeconds        float64
 	videoWithDuration, oversized           tally
 	convertVideo                           tally

@@ -6,13 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -113,37 +110,14 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	}
 
 	now := time.Now()
-	report := newReport(root, now)
-	fmt.Fprintln(progress, "Enumerating regular files...")
-	files, err := inventory(ctx, root, excludedDir, &report)
+	files, traversal, err := scanCollection(ctx, root, excludedDir, *workers, progress)
 	if err != nil {
-		return err
-	}
-	batches := makeBatches(files)
-	if err := inspectParallel(ctx, "Reading file metadata", len(batches), *workers, progress, func(i int) {
-		readMetadata(ctx, batches[i])
-	}); err != nil {
-		return err
-	}
-
-	var videos []*mediaFile
-	for i := range files {
-		if files[i].kind == video {
-			videos = append(videos, &files[i])
-		}
-	}
-	if err := inspectParallel(ctx, "Inspecting video streams", len(videos), *workers, progress, func(i int) {
-		readVideo(ctx, videos[i])
-	}); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
 		return err
 	}
 
 	if !*stats {
-		if report.walkIssues.count != 0 {
-			return fmt.Errorf("source traversal was incomplete (%d errors)", report.walkIssues.count)
+		if traversal.issues.count != 0 {
+			return fmt.Errorf("source traversal was incomplete (%d errors)", traversal.issues.count)
 		}
 		if *sample {
 			return exportSamples(ctx, out, root, target, files, now)
@@ -153,89 +127,16 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		}
 		return writeExportPlan(out, root, target, files, now)
 	}
+	report := newReport(root, now)
+	report.traversal = traversal
 	for i := range files {
 		report.add(&files[i])
 	}
 	if err := report.write(out); err != nil {
 		return err
 	}
-	if report.walkIssues.count != 0 {
-		return fmt.Errorf("source traversal was incomplete (%d errors)", report.walkIssues.count)
+	if traversal.issues.count != 0 {
+		return fmt.Errorf("source traversal was incomplete (%d errors)", traversal.issues.count)
 	}
 	return nil
-}
-
-func inventory(ctx context.Context, root, excludedDir string, report *collectionReport) ([]mediaFile, error) {
-	var files []mediaFile
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if walkErr != nil {
-			if path == root {
-				return walkErr
-			}
-			report.walkIssues.add(path, walkErr.Error())
-			return nil
-		}
-		if entry.IsDir() {
-			if path == excludedDir {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			report.skipped++
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			report.walkIssues.add(path, err.Error())
-			return nil
-		}
-		if !info.Mode().IsRegular() {
-			report.skipped++
-			return nil
-		}
-		files = append(files, mediaFile{path: path, bytes: info.Size(), modified: info.ModTime()})
-		return nil
-	})
-	return files, err
-}
-
-func inspectParallel(ctx context.Context, label string, total, workers int, progress io.Writer, inspect func(int)) error {
-	fmt.Fprintf(progress, "%s (%d)\n", label, total)
-	var next, done atomic.Int64
-	var group sync.WaitGroup
-	for range min(workers, total) {
-		group.Add(1)
-		go func() {
-			defer group.Done()
-			for ctx.Err() == nil {
-				i := int(next.Add(1) - 1)
-				if i >= total {
-					return
-				}
-				inspect(i)
-				done.Add(1)
-			}
-		}()
-	}
-
-	finished := make(chan struct{})
-	go func() {
-		group.Wait()
-		close(finished)
-	}()
-	ticker := time.NewTicker(progressInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-finished:
-			fmt.Fprintf(progress, "%s: %d/%d\n", label, done.Load(), total)
-			return ctx.Err()
-		case <-ticker.C:
-			fmt.Fprintf(progress, "%s: %d/%d\n", label, done.Load(), total)
-		}
-	}
 }
