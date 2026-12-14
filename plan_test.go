@@ -67,7 +67,18 @@ func TestDryRunCommand(t *testing.T) {
 			t.Skipf("fixture requires %s: %v", tool, err)
 		}
 	}
-	root, destination := t.TempDir(), t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sourceDefault := "fixtures/collection"
+	destinationDefault := "fixtures/archive"
+	root := filepath.Join(home, sourceDefault)
+	destination := filepath.Join(home, destinationDefault)
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(destination, 0700); err != nil {
+		t.Fatal(err)
+	}
 	var pixels bytes.Buffer
 	if err := jpeg.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 16, 8)), nil); err != nil {
 		t.Fatal(err)
@@ -88,14 +99,19 @@ func TestDryRunCommand(t *testing.T) {
 INSERT INTO Images VALUES (1, 2, 'altes Foto.jpg', 1, 1), (2, 1, 'uncataloged.jpg', 3, 1);
 INSERT INTO ImageInformation VALUES (1, '2020-02-03T04:05:06', NULL);
 `)
+	if err := os.Rename(database, filepath.Join(root, digikamDBName)); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "uncataloged.jpg.xmp"), []byte("ignored XMP"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var out, progress bytes.Buffer
-	if err := run(context.Background(), []string{"--dry-run", "--digikam-db", database, "--source", root, "--destination", destination}, &out, &progress); err != nil {
+	if err := runWithArchiveDefaults(context.Background(), []string{"--dry-run"}, &out, &progress, sourceDefault, destinationDefault); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{
+		"Source: " + root + "\n",
+		"Destination: " + destination + "\n",
 		`JPEG "album/altes Foto.jpg" -> "album/altes Foto.jpg"`,
 		`BLOCKED "uncataloged.jpg": missing from digiKam catalog`,
 		"Copy: 0 | JPEG: 1 | Video: 0 | Blocked: 1",

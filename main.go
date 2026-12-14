@@ -23,6 +23,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out, progress io.Writer) error {
+	return runWithArchiveDefaults(ctx, args, out, progress, exportSource, exportDestination)
+}
+
+func runWithArchiveDefaults(ctx context.Context, args []string, out, progress io.Writer, archiveSource, archiveDestination string) error {
 	flags := flag.NewFlagSet("mobile-media", flag.ContinueOnError)
 	flags.SetOutput(progress)
 	stats := flags.Bool("stats", false, "analyze the collection read-only")
@@ -63,14 +67,29 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 	if *allowLargePrune && !*export {
 		return errors.New("--allow-large-prune requires --export")
 	}
+	var err error
 	if (*dryRun || *export) && *destination == "" {
-		*destination = exportDestination
+		*destination, err = resolveConfiguredPath(archiveDestination)
+		if err != nil {
+			return err
+		}
 	}
 	if *source == "" {
-		*source = defaultSource
+		configuredSource := defaultSource
 		if *dryRun || *export {
-			*source = exportSource
+			configuredSource = archiveSource
 		}
+		*source, err = resolveConfiguredPath(configuredSource)
+		if err != nil {
+			return err
+		}
+	}
+	if !*stats && *database == "" {
+		catalogDir, err := resolveConfiguredPath(archiveSource)
+		if err != nil {
+			return err
+		}
+		*database = filepath.Join(catalogDir, digikamDBName)
 	}
 	root, err := filepath.Abs(*source)
 	if err != nil {
@@ -95,7 +114,11 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		}
 		excludedDir = filepath.Join(root, ".dtrash")
 		if *sample {
-			archive, err := canonicalDestination(exportDestination)
+			configuredArchive, err := resolveConfiguredPath(archiveDestination)
+			if err != nil {
+				return err
+			}
+			archive, err := canonicalDestination(configuredArchive)
 			if err != nil {
 				return fmt.Errorf("resolve configured mobile archive: %w", err)
 			}
@@ -124,9 +147,6 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		if traversal.issues.count != 0 {
 			return fmt.Errorf("source traversal was incomplete (%d errors)", traversal.issues.count)
 		}
-		if *database == "" {
-			*database = filepath.Join(exportSource, digikamDBName)
-		}
 		fmt.Fprintln(progress, "Reading digiKam catalog...")
 		catalog, err := readCatalog(ctx, *database, root)
 		if err != nil {
@@ -152,4 +172,15 @@ func run(ctx context.Context, args []string, out, progress io.Writer) error {
 		return fmt.Errorf("source traversal was incomplete (%d errors)", traversal.issues.count)
 	}
 	return nil
+}
+
+func resolveConfiguredPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	return filepath.Join(home, path), nil
 }

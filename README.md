@@ -10,9 +10,9 @@ Install Go 1.27 or later, ExifTool, and FFprobe, then run:
 go run . --stats
 ```
 
-The default source is `/home/christoph/Pictures`. Use `--source` to select another directory, or `--workers` to change the maximum number of concurrent inspection processes. The scan inspects regular files and skips symlinks inside the source. A large collection stored on a hard drive can take tens of minutes to scan.
+The default source is `~/Pictures`. Use `--source` to select another directory, or `--workers` to change the maximum number of concurrent inspection processes. The scan inspects regular files and skips symlinks inside the source. A large collection stored on a hard drive can take tens of minutes to scan.
 
-The default estimate covers the entire Pictures directory, including media outside digiKam. The mobile archive draws from `/home/christoph/Pictures/digiKam` and uses `/home/christoph/Pictures/MobileMedia` as its destination. Edit the defaults and export settings in [config.go](config.go).
+The default estimate covers the entire Pictures directory, including media outside digiKam. The mobile archive draws from `~/Pictures/digiKam` and uses `~/Pictures/MobileMedia` as its destination. Edit the defaults and export settings in [config.go](config.go).
 
 ```sh
 go run . --stats --source /path/to/collection > collection-stats.txt
@@ -30,7 +30,7 @@ The projection adds the measured size of recent originals to a JPEG size model f
 
 `go run . --dry-run` previews the initial mobile archive using the digiKam source and MobileMedia destination from `config.go`. Use `--source` and `--destination` to preview a different pair.
 
-Export modes require `sqlite3` and `findmnt` and open digiKam’s core catalog read-only. By default they use `/home/christoph/Pictures/digiKam/digikam4.db`. Use `--digikam-db /path/to/digikam4.db` for another catalog. The source must be a cataloged local collection or a folder inside one. The exporter resolves the collection through its stored volume identifier, then matches the album path and filename. Media hidden by another mounted filesystem are skipped. If the collection root is reached through a different volume, its digiKam collection UUID file must match the catalog. Volume labels must identify a single mount. The preview flags uncataloged media, missing or invalid dates, and occupied destination paths.
+Export modes require `sqlite3` and `findmnt` and open digiKam’s core catalog read-only. By default they use `~/Pictures/digiKam/digikam4.db`. Use `--digikam-db /path/to/digikam4.db` for another catalog. The source must be a cataloged local collection or a folder inside one. The exporter resolves the collection through its stored volume identifier, then matches the album path and filename. Media hidden by another mounted filesystem are skipped. If the collection root is reached through a different volume, its digiKam collection UUID file must match the catalog. Volume labels must identify a single mount. The preview flags uncataloged media, missing or invalid dates, and occupied destination paths.
 
 The exporter uses digiKam’s recorded creation date for the six-calendar-month cutoff and for the exported capture timestamp. When the date has no UTC offset, it uses the exporter’s local timezone. This approximation can shift an item near the cutoff by about a day and can shift the recorded instant for media captured in another timezone.
 
@@ -41,7 +41,7 @@ digiKam sidecar generation can be disabled. The exporter reads capture dates, ta
 Choose a small album already cataloged in digiKam. Use an unsynced destination to generate copies for inspection in Aves Libre.
 
 ```sh
-go run . --sample-export --source /home/christoph/Pictures/digiKam/Sample --destination /tmp/sample-output
+go run . --sample-export --source ~/Pictures/digiKam/Sample --destination /tmp/sample-output
 ```
 
 Photo and video conversions use ImageMagick and FFmpeg with libx265. ExifTool embeds the selected catalog metadata in completed outputs. The sample command refuses an overlapping source or configured archive destination, and publishes completed files without overwriting existing ones.

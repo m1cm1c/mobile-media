@@ -3,7 +3,7 @@ package main
 import "time"
 
 const (
-	defaultSource     = "/home/christoph/Pictures"
+	defaultSource     = "Pictures"
 	exportSource      = defaultSource + "/digiKam"
 	exportDestination = defaultSource + "/MobileMedia"
 
