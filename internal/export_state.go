@@ -167,6 +167,82 @@ func lockExportState(state string, readOnly bool) (*os.File, error) {
 	return file, nil
 }
 
+func openIncrementalArchive(state, source, destination string, readOnly bool) (*os.File, error) {
+	info, err := os.Lstat(state)
+	if errors.Is(err, fs.ErrNotExist) && !readOnly {
+		if err := os.MkdirAll(state, 0700); err != nil {
+			return nil, err
+		}
+		info, err = os.Lstat(state)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("export state is not a directory: %q", state)
+	}
+	lock, err := lockExportState(state, readOnly)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkArchiveIdentity(state, source, destination, readOnly); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}
+
+func checkArchiveIdentity(state, source, destination string, readOnly bool) error {
+	path := filepath.Join(state, "archive.json")
+	var stored archiveIdentity
+	err := readStateJSON(path, &stored)
+	first := errors.Is(err, fs.ErrNotExist) && !readOnly
+	if err != nil && !first {
+		return err
+	}
+	if first {
+		if err := os.MkdirAll(destination, 0755); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(state, "records"), 0700); err != nil {
+			return err
+		}
+		records, err := os.ReadDir(filepath.Join(state, "records"))
+		if err != nil {
+			return err
+		}
+		if len(records) != 0 {
+			return errors.New("archive identity is missing but ownership records exist")
+		}
+	}
+	actual, err := identifyArchive(source, destination)
+	if err != nil {
+		return err
+	}
+	if first {
+		return writeStateJSON(path, actual)
+	}
+	if actual != stored {
+		return errors.New("export source or destination identity changed; refusing to reuse archive state")
+	}
+	return nil
+}
+
+func identifyArchive(source, destination string) (archiveIdentity, error) {
+	sourceInfo, err := os.Lstat(source)
+	if err != nil {
+		return archiveIdentity{}, fmt.Errorf("check export source: %w", err)
+	}
+	destinationInfo, err := os.Lstat(destination)
+	if err != nil {
+		return archiveIdentity{}, fmt.Errorf("check mobile archive: %w", err)
+	}
+	if !sourceInfo.IsDir() || !destinationInfo.IsDir() {
+		return archiveIdentity{}, errors.New("archive source and destination must be directories")
+	}
+	return archiveIdentity{1, source, destination, identity(sourceInfo), identity(destinationInfo)}, nil
+}
+
 func recordPath(state, target string) string {
 	return filepath.Join(state, "records", digest([]byte(target))+".json")
 }
