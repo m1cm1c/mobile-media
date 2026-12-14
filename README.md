@@ -24,3 +24,5 @@ Run `go run . --stats` to analyze `~/Pictures` and estimate archive size. This m
 Use [Nextcloud](https://nextcloud.com) and [FolderSync](https://play.google.com/store/apps/details?id=dk.tacit.android.foldersync.lite). In FolderSync, add a folder pair of sync type "to right folder" where the left folder is your export folder of mobile-media in Nextcloud and the right folder is on your phone. Make sure to check "Sync deletions" in tab "Sync options".
 
 For viewing the media, use [Aves Libre](https://f-droid.org/packages/deckers.thibault.aves.libre).
+
+Requires digiKam with SQLite. Developed with digiKam 9.1.0. Not tested with other versions but the DB connection is read-only, so just give it a try.
