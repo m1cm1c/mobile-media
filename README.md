@@ -1,6 +1,6 @@
 # mobile-media
 
-mobile-media is a command-line tool that exports a space-saving copy of your digiKam photo and video library for your phone. It copies recent media at original quality, compresses older media and videos over 1 GB, and preserves album folders and selected digiKam metadata. The source library stays untouched.
+mobile-media is a command-line tool that exports a space-saving copy of your digiKam photo and video library for your phone. It copies recent media at original quality, compresses older media and videos over 1 GB. The source library stays untouched. Preserves existing albums and metadata such as GPS coordinates and adds digiKam-specific metadata such as tags.
 
 ## Export your library
 
