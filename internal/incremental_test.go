@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,9 +41,11 @@ INSERT INTO ImagePositions VALUES (1, NULL, NULL, 28);
 			t.Fatal(err)
 		}
 	}
+	var progress bytes.Buffer
 	invoke := func(mode string) (string, error) {
 		t.Helper()
-		var out, progress bytes.Buffer
+		var out bytes.Buffer
+		progress.Reset()
 		err := Run(ctx, []string{mode, "--digikam-db", database, "--source", source, "--destination", destination}, &out, &progress)
 		return out.String(), err
 	}
@@ -54,6 +57,9 @@ INSERT INTO ImagePositions VALUES (1, NULL, NULL, 28);
 		}
 	}
 	check("--export", "Changes: 2 | Unchanged: 0")
+	if !strings.Contains(progress.String(), `Starting JPEG "one.jpg"`) {
+		t.Fatalf("missing per-file export progress: %s", progress.String())
+	}
 	path := filepath.Join(destination, "one.jpg")
 	before, err := os.Stat(path)
 	if err != nil {
@@ -219,7 +225,7 @@ func TestLargePruneNeedsApproval(t *testing.T) {
 	}
 	files := []mediaFile{{path: sourceFile, kind: photo, format: "JPEG", bytes: info.Size(), modified: info.ModTime()}}
 	catalog := map[string]catalogMetadata{sourceFile: {Date: "2020-02-03"}}
-	err = runIncremental(context.Background(), &bytes.Buffer{}, source, destination, files, catalog, info.ModTime(), false, false)
+	err = runIncremental(context.Background(), &bytes.Buffer{}, io.Discard, source, destination, files, catalog, info.ModTime(), false, false)
 	if err == nil || !strings.Contains(err.Error(), "large prune") {
 		t.Fatalf("large prune did not stop the export: %v", err)
 	}

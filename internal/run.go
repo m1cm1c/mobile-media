@@ -91,7 +91,7 @@ func runWithArchiveDefaults(ctx context.Context, args []string, out, progress io
 			return exportSamples(ctx, out, root, target, files, catalog, now)
 		}
 		if options.export || existingExportState(target) {
-			return runIncremental(ctx, out, root, target, files, catalog, now, options.dryRun, options.allowLargePrune)
+			return runIncremental(ctx, out, progress, root, target, files, catalog, now, options.dryRun, options.allowLargePrune)
 		}
 		return writeExportPlan(out, root, target, files, catalog, now)
 	}

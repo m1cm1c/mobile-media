@@ -28,7 +28,7 @@ type exportChange struct {
 	deletedSource string
 }
 
-func runIncremental(ctx context.Context, out io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time, readOnly, allowLargePrune bool) error {
+func runIncremental(ctx context.Context, out, progress io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time, readOnly, allowLargePrune bool) error {
 	entries, err := buildExportPlan(source, files, catalog, now)
 	if err != nil {
 		return err
@@ -89,6 +89,7 @@ func runIncremental(ctx context.Context, out io.Writer, source, destination stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		fmt.Fprintf(progress, "Starting %s %q\n", change.action, change.target)
 		if err := applyExportChange(ctx, parent, state, archive, change); err != nil {
 			return fmt.Errorf("%s %q: %w", change.action, change.target, err)
 		}
