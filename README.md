@@ -19,6 +19,12 @@ See the [export guide](docs/export.md) for custom paths, test batches, and archi
 
 Run `go run . --stats` to analyze `~/Pictures` and estimate archive size. This mode needs only Go, ExifTool, and FFprobe and works without digiKam. See the [statistics guide](docs/statistics.md) for custom paths and how to interpret the estimate or view the [example output](docs/example-stats.md) to get an idea of what you will see.
 
+It can compress my library containing 22.2 GB of photos and 106.9 GB of videos to 3.1 GB and 3.4 GB respectively without substantial loss of quality (assuming the 6 months original files period is set to 0; default values for everything else), making it fit comfortably on my phone for mobile access without the need for an internet connection when viewing media nor any need for proprietary cloud services.
+
+Example picture (5.8 MB to 1.0 MB):
+![original picture](docs/samples/IMG_20260605_171143907_original.jpg)
+![compressed picture](docs/samples/IMG_20260605_171143907_default_export.jpg)
+
 ## Proposed setup
 
 Use [Nextcloud](https://nextcloud.com) and [FolderSync](https://play.google.com/store/apps/details?id=dk.tacit.android.foldersync.lite).
