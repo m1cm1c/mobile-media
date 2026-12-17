@@ -117,15 +117,19 @@ func copyMedia(source, output string) error {
 	return closeErr
 }
 
-var aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] channel element[^\n]*`
-var aacDecoderDiagnostic = `\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] `
-var aacEncoderDiagnostic = `\[aost#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] `
-var outputMuxerDiagnostic = `\[out#[0-9]+/mp4 @ 0x[0-9a-f]+\] `
+const aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] channel element[^\n]*`
+const aacDecoderDiagnostic = `\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] `
+const aacEncoderDiagnostic = `\[aost#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] `
+const outputMuxerDiagnostic = `\[out#[0-9]+/mp4 @ 0x[0-9a-f]+\] `
 
 // shortcut: matches FFmpeg's observed AAC diagnostics, update the matcher if a supported build changes them.
 var recoverableAACDiagnostics = regexp.MustCompile(`^(?:(?:` + aacChannelDiagnostic + `(?:\n| ))*` +
 	aacDecoderDiagnostic + `Error submitting packet to decoder: Invalid data found when processing input` +
-	`(?:\n(?:` + aacDecoderDiagnostic + `|` + aacEncoderDiagnostic + `|` + outputMuxerDiagnostic + `)[^\n]*)*(?:\n|$))+$`)
+	`(?:\n(?:` +
+	aacDecoderDiagnostic + `(?:Error processing packet in decoder: Invalid data found when processing input|(?:Task finished with error code:|Terminating thread with return code) -1094995529 \(Invalid data found when processing input\))|` +
+	aacEncoderDiagnostic + `(?:\[enc:aac @ 0x[0-9a-f]+\] Could not open encoder before EOF|(?:Task finished with error code:|Terminating thread with return code) -22 \(Invalid argument\))|` +
+	outputMuxerDiagnostic + `Nothing was written into output file, because at least one of its streams received no packets\.` +
+	`))*(?:\n|$))+$`)
 
 func encodeVideo(ctx context.Context, progress io.Writer, source, output string, shortEdge int) error {
 	// FFmpeg applies display rotation before the filter. Bound each axis so
