@@ -119,8 +119,10 @@ func copyMedia(source, output string) error {
 
 const aacChannelError = "channel element 2.1 is not allocated"
 
+var aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] ` + regexp.QuoteMeta(aacChannelError) + `\n`
+
 // shortcut: matches FFmpeg's observed AAC diagnostics, update the matcher if a supported build changes them.
-var recoverableAACDiagnostics = regexp.MustCompile(`^(?:\[aac @ 0x[0-9a-f]+\] ` + regexp.QuoteMeta(aacChannelError) + `\n` +
+var recoverableAACDiagnostics = regexp.MustCompile(`^(?:` + aacChannelDiagnostic + `)?(?:` + aacChannelDiagnostic +
 	`\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] ` +
 	`Error submitting packet to decoder: Invalid data found when processing input(?:\n|$))+$`)
 

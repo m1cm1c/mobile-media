@@ -15,10 +15,18 @@ import (
 )
 
 func TestAACRecoveryRejectsOtherErrors(t *testing.T) {
-	diagnostics := "[aac @ 0x1] channel element 2.1 is not allocated\n" +
+	const probe = "[aac @ 0x4] channel element 2.1 is not allocated"
+	const other = "[hevc @ 0x5] Error parsing NAL unit"
+	const diagnostics = "[aac @ 0x1] channel element 2.1 is not allocated\n" +
 		"[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
-	if recoverableAACDiagnostics.MatchString(diagnostics + "\n[hevc @ 0x4] Error parsing NAL unit") {
-		t.Fatal("AAC recovery accepted an unrelated video decoder error")
+	for _, stderr := range []string{
+		probe,
+		other + "\n" + diagnostics,
+		probe + "\n" + diagnostics + "\n" + other,
+	} {
+		if recoverableAACDiagnostics.MatchString(stderr) {
+			t.Errorf("AAC recovery accepted unexpected diagnostics: %q", stderr)
+		}
 	}
 }
 
@@ -44,29 +52,42 @@ func TestEncodeVideoRecoversAACChannelError(t *testing.T) {
 	if len(packets) < 16 {
 		t.Fatalf("expected at least 16 AAC packets, got %d", len(packets))
 	}
-	position, err := strconv.Atoi(packets[15])
+	input, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, err := os.ReadFile(source)
-	if err != nil || position < 0 || position >= len(input) {
-		t.Fatalf("could not locate AAC packet: position=%d, error=%v", position, err)
-	}
-	input[position] = 0x42 // Mark this packet as starting with coupling channel element 2.1.
-	if err := os.WriteFile(source, input, 0600); err != nil {
-		t.Fatal(err)
-	}
-	var progress bytes.Buffer
-	output := filepath.Join(t.TempDir(), "media.mp4")
-	if err := encodeVideo(ctx, &progress, source, output, 64); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(progress.String(), "skipping unreadable AAC audio") {
-		t.Fatalf("missing AAC recovery warning: %s", progress.String())
-	}
-	if err := runMediaTool(ctx, "", ffmpegCommand, "-nostdin", "-v", "error", "-xerror",
-		"-i", output, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"); err != nil {
-		t.Fatal(err)
+	for _, tt := range []struct {
+		name   string
+		packet int
+	}{
+		{"first packet", 0},
+		{"later packet", 15},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			position, err := strconv.Atoi(packets[tt.packet])
+			if err != nil || position < 0 || position >= len(input) {
+				t.Fatalf("could not locate AAC packet: position=%d, error=%v", position, err)
+			}
+			corrupt := bytes.Clone(input)
+			corrupt[position] = 0x42 // Mark this packet as starting with coupling channel element 2.1.
+			dir := t.TempDir()
+			source := filepath.Join(dir, "source.mp4")
+			if err := os.WriteFile(source, corrupt, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var progress bytes.Buffer
+			output := filepath.Join(dir, "media.mp4")
+			if err := encodeVideo(ctx, &progress, source, output, 64); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(progress.String(), "skipping unreadable AAC audio") {
+				t.Fatalf("missing AAC recovery warning: %s", progress.String())
+			}
+			if err := runMediaTool(ctx, "", ffmpegCommand, "-nostdin", "-v", "error", "-xerror",
+				"-i", output, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
