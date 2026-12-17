@@ -117,13 +117,13 @@ func copyMedia(source, output string) error {
 	return closeErr
 }
 
-const aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] channel element[^\n]*`
+const aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] channel element [0-9]+\.[0-9]+ (?:is not allocated|duplicate)`
 const aacDecoderDiagnostic = `\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] `
 const aacEncoderDiagnostic = `\[aost#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] `
 const outputMuxerDiagnostic = `\[out#[0-9]+/mp4 @ 0x[0-9a-f]+\] `
 
 // shortcut: matches FFmpeg's observed AAC diagnostics, update the matcher if a supported build changes them.
-var recoverableAACDiagnostics = regexp.MustCompile(`^(?:(?:` + aacChannelDiagnostic + `(?:\n| ))*` +
+var recoverableAACDiagnostics = regexp.MustCompile(`^(?:(?:` + aacChannelDiagnostic + `(?:\n| ))+` +
 	aacDecoderDiagnostic + `Error submitting packet to decoder: Invalid data found when processing input` +
 	`(?:\n(?:` +
 	aacDecoderDiagnostic + `(?:Error processing packet in decoder: Invalid data found when processing input|(?:Task finished with error code:|Terminating thread with return code) -1094995529 \(Invalid data found when processing input\))|` +

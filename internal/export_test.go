@@ -18,10 +18,9 @@ func TestAACRecoveryRejectsOtherErrors(t *testing.T) {
 	const probe = "[aac @ 0x4] channel element 2.1 is not allocated"
 	const duplicate = "[aac @ 0x6] channel element 0.0 duplicate"
 	const other = "[hevc @ 0x5] Error parsing NAL unit"
-	const diagnostics = "[aac @ 0x1] channel element 2.1 is not allocated\n" +
-		"[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
-	const duplicateDiagnostics = "[aac @ 0x1] channel element 0.0 duplicate\n" +
-		"[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
+	const decoderError = "[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
+	const muxerError = "[out#0/mp4 @ 0x5] Error writing trailer: No space left on device"
+	const diagnostics = probe + "\n" + decoderError
 	const reportedDiagnostics = "[aac @ 0x55aa39e29080] channel element 0.0 duplicate\n" +
 		"[aist#0:1/aac @ 0x55aa39b72d40] [dec:aac @ 0x55aa39e28900] Error submitting packet to decoder: Invalid data found when processing input\n" +
 		"[aist#0:1/aac @ 0x55aa39b72d40] [dec:aac @ 0x55aa39e28900] Error processing packet in decoder: Invalid data found when processing input\n" +
@@ -38,14 +37,17 @@ func TestAACRecoveryRejectsOtherErrors(t *testing.T) {
 		stderr string
 	}{
 		{"standalone probe", false, probe},
+		{"decoder error without channel diagnostic", false, decoderError},
 		{"other error before diagnostics", false, other + "\n" + diagnostics},
 		{"other error after diagnostics", false, diagnostics + "\n" + other},
 		{"other error after decoder diagnostic", false, diagnostics + "\n[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error processing packet in decoder: Invalid data found when processing input\n" + other},
 		{"unrelated AAC decoder error", false, diagnostics + "\n[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error processing packet in decoder: Cannot allocate memory"},
 		{"unrelated AAC encoder error", false, diagnostics + "\n[aost#0:1/aac @ 0x4] Task finished with error code: -12 (Cannot allocate memory)"},
-		{"unrelated MP4 muxer error", false, diagnostics + "\n[out#0/mp4 @ 0x5] Error writing trailer: No space left on device"},
+		{"unrelated MP4 muxer error", false, diagnostics + "\n" + muxerError},
+		{"unrelated error on channel diagnostic line", false, probe + " " + muxerError + "\n" + decoderError},
 		{"standalone duplicate", false, duplicate},
-		{"duplicate with decoder error", true, duplicateDiagnostics},
+		{"duplicate with decoder error", true, duplicate + "\n" + decoderError},
+		{"channel and decoder errors on one line", true, probe + " " + decoderError},
 		{"reported diagnostics", true, reportedDiagnostics},
 	} {
 		if matched := recoverableAACDiagnostics.MatchString(tt.stderr); matched != tt.match {
