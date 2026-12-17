@@ -146,20 +146,22 @@ func encodeVideo(ctx context.Context, progress io.Writer, source, output string,
 			"-tag:v", "hvc1", "-c:a", videoAudioEncoder, "-b:a", fmt.Sprintf("%dk", audioBitrateKbps),
 			"-movflags", "+faststart", target}
 		if !recoverAAC {
-			err := runMediaTool(ctx, work, ffmpegCommand, slices.Concat([]string{"-xerror"}, args)...)
+			diagnostics, err := runMediaToolObserved(ctx, work, ffmpegCommand, nil, slices.Concat([]string{"-xerror"}, args)...)
 			if err == nil {
 				continue
 			}
-			if ctx.Err() != nil || !strings.Contains(err.Error(), "] "+aacChannelError) {
+			if ctx.Err() != nil || !recoverableAACDiagnostics.MatchString(diagnostics) {
 				return err
 			}
 			recoverAAC = true
-			fmt.Fprintf(progress, "Warning: skipping unreadable AAC audio in %q\n", source)
 		}
 		// A failed strict pass can leave a partial output in this file's staging directory.
-		if err := runMediaToolWithDiagnostics(ctx, work, ffmpegCommand, recoverableAACDiagnostics.MatchString, slices.Concat([]string{"-y"}, args)...); err != nil {
+		if _, err := runMediaToolObserved(ctx, work, ffmpegCommand, recoverableAACDiagnostics.MatchString, slices.Concat([]string{"-y"}, args)...); err != nil {
 			return err
 		}
+	}
+	if recoverAAC {
+		fmt.Fprintf(progress, "Warning: skipping unreadable AAC audio in %q\n", source)
 	}
 	return nil
 }
@@ -261,21 +263,22 @@ func embedCatalogMetadata(ctx context.Context, output string, entry exportEntry)
 }
 
 func runMediaTool(ctx context.Context, dir, tool string, args ...string) error {
-	return runMediaToolWithDiagnostics(ctx, dir, tool, nil, args...)
+	_, err := runMediaToolObserved(ctx, dir, tool, nil, args...)
+	return err
 }
 
-func runMediaToolWithDiagnostics(ctx context.Context, dir, tool string, accept func(string) bool, args ...string) error {
+func runMediaToolObserved(ctx context.Context, dir, tool string, accept func(string) bool, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, tool, args...)
 	command.Dir = dir
 	output, err := command.CombinedOutput()
+	diagnostics := strings.TrimSpace(string(output))
 	if err != nil {
-		return fmt.Errorf("%s: %w: %s", tool, err, strings.TrimSpace(string(output)))
+		return diagnostics, fmt.Errorf("%s: %w: %s", tool, err, diagnostics)
 	}
 	if tool == ffmpegCommand && len(output) != 0 {
-		diagnostics := strings.TrimSpace(string(output))
 		if accept == nil || !accept(diagnostics) {
-			return fmt.Errorf("%s: %s", tool, diagnostics)
+			return diagnostics, fmt.Errorf("%s: %s", tool, diagnostics)
 		}
 	}
-	return nil
+	return diagnostics, nil
 }
