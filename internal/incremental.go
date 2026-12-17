@@ -90,7 +90,7 @@ func runIncremental(ctx context.Context, out, progress io.Writer, source, destin
 			return err
 		}
 		fmt.Fprintf(progress, "Starting %s %q\n", change.action, change.target)
-		if err := applyExportChange(ctx, parent, state, archive, change); err != nil {
+		if err := applyExportChange(ctx, progress, parent, state, archive, change); err != nil {
 			return fmt.Errorf("%s %q: %w", change.action, change.target, err)
 		}
 		if _, err := fmt.Fprintf(out, "%s %q\n", change.action, change.target); err != nil {
@@ -337,7 +337,7 @@ func checkManagedOutput(destination, target string, old managedExport, stamp *fi
 	return current, nil
 }
 
-func applyExportChange(ctx context.Context, parent *os.Root, state string, archive archiveIdentity, change exportChange) error {
+func applyExportChange(ctx context.Context, progress io.Writer, parent *os.Root, state string, archive archiveIdentity, change exportChange) error {
 	source, destination := archive.Source, archive.Destination
 	pending := exportTransaction{Target: change.target, Before: change.before}
 	var staged string
@@ -348,7 +348,7 @@ func applyExportChange(ctx context.Context, parent *os.Root, state string, archi
 		}
 		defer os.RemoveAll(work)
 		staged = filepath.Join(work, "media"+filepath.Ext(change.target))
-		pending.After, err = prepareExportOutput(ctx, archive, staged, change.desired, change.reuse)
+		pending.After, err = prepareExportOutput(ctx, progress, archive, staged, change.desired, change.reuse)
 		if err != nil {
 			return err
 		}
@@ -411,10 +411,10 @@ func applyExportChange(ctx context.Context, parent *os.Root, state string, archi
 	return finishExportTransaction(state, pending)
 }
 
-func prepareExportOutput(ctx context.Context, archive archiveIdentity, staged string, item *desiredExport, reuse *managedExport) (*managedExport, error) {
+func prepareExportOutput(ctx context.Context, progress io.Writer, archive archiveIdentity, staged string, item *desiredExport, reuse *managedExport) (*managedExport, error) {
 	source, destination := archive.Source, archive.Destination
 	if reuse == nil {
-		if err := renderExport(ctx, filepath.Join(source, item.source), staged, item.exportEntry); err != nil {
+		if err := renderExport(ctx, progress, filepath.Join(source, item.source), staged, item.exportEntry); err != nil {
 			return nil, err
 		}
 	} else {

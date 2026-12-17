@@ -8,13 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-func exportSamples(ctx context.Context, out io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time) error {
+func exportSamples(ctx context.Context, out, progress io.Writer, source, destination string, files []mediaFile, catalog map[string]catalogMetadata, now time.Time) error {
 	entries, err := buildExportPlan(source, files, catalog, now)
 	if err != nil {
 		return err
@@ -58,7 +59,7 @@ func exportSamples(ctx context.Context, out io.Writer, source, destination strin
 			return err
 		}
 		output := filepath.Join(work, "media"+filepath.Ext(entry.target))
-		if err := renderExport(ctx, filepath.Join(source, entry.source), output, entry); err != nil {
+		if err := renderExport(ctx, progress, filepath.Join(source, entry.source), output, entry); err != nil {
 			return fmt.Errorf("export %q: %w", entry.source, err)
 		}
 		if err := root.MkdirAll(filepath.Dir(entry.target), 0755); err != nil {
@@ -78,7 +79,7 @@ func exportSamples(ctx context.Context, out io.Writer, source, destination strin
 	return nil
 }
 
-func renderExport(ctx context.Context, source, output string, entry exportEntry) error {
+func renderExport(ctx context.Context, progress io.Writer, source, output string, entry exportEntry) error {
 	var err error
 	switch entry.action {
 	case copyOriginal:
@@ -88,7 +89,7 @@ func renderExport(ctx context.Context, source, output string, entry exportEntry)
 			"-resize", fmt.Sprintf("%dx%d>", photoLongestEdge, photoLongestEdge),
 			"-quality", fmt.Sprint(photoJPEGQuality), "+adjoin", output)
 	case reduceVideo:
-		err = encodeVideo(ctx, source, output, entry.shortEdge)
+		err = encodeVideo(ctx, progress, source, output, entry.shortEdge)
 	default:
 		return fmt.Errorf("unsupported action %q", entry.action)
 	}
@@ -116,24 +117,45 @@ func copyMedia(source, output string) error {
 	return closeErr
 }
 
-func encodeVideo(ctx context.Context, source, output string, shortEdge int) error {
+const aacChannelError = "channel element 2.1 is not allocated"
+
+// shortcut: matches FFmpeg's observed AAC diagnostics, update the matcher if a supported build changes them.
+var recoverableAACDiagnostics = regexp.MustCompile(`^(?:\[aac @ 0x[0-9a-f]+\] ` + regexp.QuoteMeta(aacChannelError) + `\n` +
+	`\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] ` +
+	`Error submitting packet to decoder: Invalid data found when processing input(?:\n|$))+$`)
+
+func encodeVideo(ctx context.Context, progress io.Writer, source, output string, shortEdge int) error {
 	// FFmpeg applies display rotation before the filter. Bound each axis so
 	// neither landscape nor portrait media is enlarged.
 	filter := fmt.Sprintf("scale=w='min(iw,if(gte(dar,1),%d,%d))':h='min(ih,if(gte(dar,1),%d,%d))':force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,format=yuv420p",
 		videoLongEdge, videoShortEdge, videoShortEdge, videoLongEdge)
+	work := filepath.Dir(output)
+	recoverAAC := false
 	for pass, target := range []string{"pass-1." + videoContainer, filepath.Base(output)} {
 		params := fmt.Sprintf("pass=%d:stats=encode.log:log-level=error", pass+1)
 		if shortEdge < x265CutreeMinEdge {
 			// Some libx265 builds crash with CU-tree enabled on tiny inputs.
 			params += ":no-cutree=1"
 		}
-		args := []string{"-nostdin", "-v", "error", "-xerror", "-i", source,
+		args := []string{"-nostdin", "-v", "error", "-i", source,
 			"-map", "0:V:0", "-map", "0:a:0?", "-vf", filter,
 			"-c:v", videoEncoder, "-preset", videoPreset, "-b:v", fmt.Sprintf("%dk", videoBitrateKbps),
 			"-x265-params", params,
 			"-tag:v", "hvc1", "-c:a", videoAudioEncoder, "-b:a", fmt.Sprintf("%dk", audioBitrateKbps),
 			"-movflags", "+faststart", target}
-		if err := runMediaTool(ctx, filepath.Dir(output), ffmpegCommand, args...); err != nil {
+		if !recoverAAC {
+			err := runMediaTool(ctx, work, ffmpegCommand, slices.Concat([]string{"-xerror"}, args)...)
+			if err == nil {
+				continue
+			}
+			if ctx.Err() != nil || !strings.Contains(err.Error(), "] "+aacChannelError) {
+				return err
+			}
+			recoverAAC = true
+			fmt.Fprintf(progress, "Warning: skipping unreadable AAC audio in %q\n", source)
+		}
+		// A failed strict pass can leave a partial output in this file's staging directory.
+		if err := runMediaToolWithDiagnostics(ctx, work, ffmpegCommand, recoverableAACDiagnostics.MatchString, slices.Concat([]string{"-y"}, args)...); err != nil {
 			return err
 		}
 	}
@@ -237,6 +259,10 @@ func embedCatalogMetadata(ctx context.Context, output string, entry exportEntry)
 }
 
 func runMediaTool(ctx context.Context, dir, tool string, args ...string) error {
+	return runMediaToolWithDiagnostics(ctx, dir, tool, nil, args...)
+}
+
+func runMediaToolWithDiagnostics(ctx context.Context, dir, tool string, accept func(string) bool, args ...string) error {
 	command := exec.CommandContext(ctx, tool, args...)
 	command.Dir = dir
 	output, err := command.CombinedOutput()
@@ -244,7 +270,10 @@ func runMediaTool(ctx context.Context, dir, tool string, args ...string) error {
 		return fmt.Errorf("%s: %w: %s", tool, err, strings.TrimSpace(string(output)))
 	}
 	if tool == ffmpegCommand && len(output) != 0 {
-		return fmt.Errorf("%s: %s", tool, strings.TrimSpace(string(output)))
+		diagnostics := strings.TrimSpace(string(output))
+		if accept == nil || !accept(diagnostics) {
+			return fmt.Errorf("%s: %s", tool, diagnostics)
+		}
 	}
 	return nil
 }

@@ -8,10 +8,67 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestAACRecoveryRejectsOtherErrors(t *testing.T) {
+	diagnostics := "[aac @ 0x1] channel element 2.1 is not allocated\n" +
+		"[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
+	if recoverableAACDiagnostics.MatchString(diagnostics + "\n[hevc @ 0x4] Error parsing NAL unit") {
+		t.Fatal("AAC recovery accepted an unrelated video decoder error")
+	}
+}
+
+func TestEncodeVideoRecoversAACChannelError(t *testing.T) {
+	for _, tool := range []string{ffmpegCommand, ffprobeCommand} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("AAC recovery requires %s: %v", tool, err)
+		}
+	}
+	ctx := context.Background()
+	source := filepath.Join(t.TempDir(), "source.mp4")
+	if err := runMediaTool(ctx, "", ffmpegCommand, "-nostdin", "-v", "error",
+		"-f", "lavfi", "-i", "color=size=64x64:duration=1", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=1",
+		"-c:v", "mpeg4", "-c:a", "aac", source); err != nil {
+		t.Fatal(err)
+	}
+	positions, err := exec.CommandContext(ctx, ffprobeCommand, "-v", "error", "-select_streams", "a:0",
+		"-show_entries", "packet=pos", "-of", "default=nw=1:nk=1", source).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packets := strings.Fields(string(positions))
+	if len(packets) < 16 {
+		t.Fatalf("expected at least 16 AAC packets, got %d", len(packets))
+	}
+	position, err := strconv.Atoi(packets[15])
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := os.ReadFile(source)
+	if err != nil || position < 0 || position >= len(input) {
+		t.Fatalf("could not locate AAC packet: position=%d, error=%v", position, err)
+	}
+	input[position] = 0x42 // Mark this packet as starting with coupling channel element 2.1.
+	if err := os.WriteFile(source, input, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var progress bytes.Buffer
+	output := filepath.Join(t.TempDir(), "media.mp4")
+	if err := encodeVideo(ctx, &progress, source, output, 64); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(progress.String(), "skipping unreadable AAC audio") {
+		t.Fatalf("missing AAC recovery warning: %s", progress.String())
+	}
+	if err := runMediaTool(ctx, "", ffmpegCommand, "-nostdin", "-v", "error", "-xerror",
+		"-i", output, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestSampleExport(t *testing.T) {
 	for _, tool := range []string{exifToolCommand, ffprobeCommand, magickCommand, ffmpegCommand} {
