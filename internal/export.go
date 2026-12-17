@@ -117,14 +117,15 @@ func copyMedia(source, output string) error {
 	return closeErr
 }
 
-const aacChannelError = "channel element 2.1 is not allocated"
-
-var aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] ` + regexp.QuoteMeta(aacChannelError) + `\n`
+var aacChannelDiagnostic = `\[aac @ 0x[0-9a-f]+\] channel element[^\n]*`
+var aacDecoderDiagnostic = `\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] `
+var aacEncoderDiagnostic = `\[aost#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] `
+var outputMuxerDiagnostic = `\[out#[0-9]+/mp4 @ 0x[0-9a-f]+\] `
 
 // shortcut: matches FFmpeg's observed AAC diagnostics, update the matcher if a supported build changes them.
-var recoverableAACDiagnostics = regexp.MustCompile(`^(?:` + aacChannelDiagnostic + `)?(?:` + aacChannelDiagnostic +
-	`\[aist#[0-9]+:[0-9]+/aac @ 0x[0-9a-f]+\] \[dec:aac @ 0x[0-9a-f]+\] ` +
-	`Error submitting packet to decoder: Invalid data found when processing input(?:\n|$))+$`)
+var recoverableAACDiagnostics = regexp.MustCompile(`^(?:(?:` + aacChannelDiagnostic + `(?:\n| ))*` +
+	aacDecoderDiagnostic + `Error submitting packet to decoder: Invalid data found when processing input` +
+	`(?:\n(?:` + aacDecoderDiagnostic + `|` + aacEncoderDiagnostic + `|` + outputMuxerDiagnostic + `)[^\n]*)*(?:\n|$))+$`)
 
 func encodeVideo(ctx context.Context, progress io.Writer, source, output string, shortEdge int) error {
 	// FFmpeg applies display rotation before the filter. Bound each axis so

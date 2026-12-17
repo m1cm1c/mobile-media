@@ -16,16 +16,37 @@ import (
 
 func TestAACRecoveryRejectsOtherErrors(t *testing.T) {
 	const probe = "[aac @ 0x4] channel element 2.1 is not allocated"
+	const duplicate = "[aac @ 0x6] channel element 0.0 duplicate"
 	const other = "[hevc @ 0x5] Error parsing NAL unit"
 	const diagnostics = "[aac @ 0x1] channel element 2.1 is not allocated\n" +
 		"[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
-	for _, stderr := range []string{
-		probe,
-		other + "\n" + diagnostics,
-		probe + "\n" + diagnostics + "\n" + other,
+	const duplicateDiagnostics = "[aac @ 0x1] channel element 0.0 duplicate\n" +
+		"[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error submitting packet to decoder: Invalid data found when processing input"
+	const reportedDiagnostics = "[aac @ 0x55aa39e29080] channel element 0.0 duplicate\n" +
+		"[aist#0:1/aac @ 0x55aa39b72d40] [dec:aac @ 0x55aa39e28900] Error submitting packet to decoder: Invalid data found when processing input\n" +
+		"[aist#0:1/aac @ 0x55aa39b72d40] [dec:aac @ 0x55aa39e28900] Error processing packet in decoder: Invalid data found when processing input\n" +
+		"[aist#0:1/aac @ 0x55aa39b72d40] [dec:aac @ 0x55aa39e28900] Task finished with error code: -1094995529 (Invalid data found when processing input)\n" +
+		"[aist#0:1/aac @ 0x55aa39b72d40] [dec:aac @ 0x55aa39e28900] Terminating thread with return code -1094995529 (Invalid data found when processing input)\n" +
+		"[aost#0:1/aac @ 0x55aa39e22b00] [enc:aac @ 0x55aa39e38ac0] Could not open encoder before EOF\n" +
+		"[aost#0:1/aac @ 0x55aa39e22b00] Task finished with error code: -22 (Invalid argument)\n" +
+		"[aost#0:1/aac @ 0x55aa39e22b00] Terminating thread with return code -22 (Invalid argument)\n" +
+		"[out#0/mp4 @ 0x55aa39e1c080] Nothing was written into output file, because at least one of its streams received no packets."
+
+	for _, tt := range []struct {
+		name   string
+		match  bool
+		stderr string
+	}{
+		{"standalone probe", false, probe},
+		{"other error before diagnostics", false, other + "\n" + diagnostics},
+		{"other error after diagnostics", false, diagnostics + "\n" + other},
+		{"other error after decoder diagnostic", false, diagnostics + "\n[aist#0:1/aac @ 0x2] [dec:aac @ 0x3] Error processing packet in decoder: Invalid data found when processing input\n" + other},
+		{"standalone duplicate", false, duplicate},
+		{"duplicate with decoder error", true, duplicateDiagnostics},
+		{"reported diagnostics", true, reportedDiagnostics},
 	} {
-		if recoverableAACDiagnostics.MatchString(stderr) {
-			t.Errorf("AAC recovery accepted unexpected diagnostics: %q", stderr)
+		if matched := recoverableAACDiagnostics.MatchString(tt.stderr); matched != tt.match {
+			t.Errorf("%s: expected match=%v, got match=%v for %q", tt.name, tt.match, matched, tt.stderr)
 		}
 	}
 }
@@ -57,19 +78,22 @@ func TestEncodeVideoRecoversAACChannelError(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		name   string
-		packet int
+		name    string
+		packets []int
 	}{
-		{"first packet", 0},
-		{"later packet", 15},
+		{"first packet", []int{0}},
+		{"later packet", []int{15}},
+		{"two packets", []int{0, 15}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			position, err := strconv.Atoi(packets[tt.packet])
-			if err != nil || position < 0 || position >= len(input) {
-				t.Fatalf("could not locate AAC packet: position=%d, error=%v", position, err)
-			}
 			corrupt := bytes.Clone(input)
-			corrupt[position] = 0x42 // Mark this packet as starting with coupling channel element 2.1.
+			for _, packet := range tt.packets {
+				position, err := strconv.Atoi(packets[packet])
+				if err != nil || position < 0 || position >= len(input) {
+					t.Fatalf("could not locate AAC packet: position=%d, error=%v", position, err)
+				}
+				corrupt[position] = 0x42 // Mark this packet as starting with coupling channel element 2.1.
+			}
 			dir := t.TempDir()
 			source := filepath.Join(dir, "source.mp4")
 			if err := os.WriteFile(source, corrupt, 0600); err != nil {
